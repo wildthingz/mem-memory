@@ -66,15 +66,21 @@ or a cut-off tail are all rejected. The `.mbk` files can go anywhere (a NAS, a U
 3. **Nightly, with systemd.**
 
    ```bash
-   cp deploy/mem-backup.service deploy/mem-backup.timer ~/.config/systemd/user/
+   cp deploy/mem-backup.service deploy/mem-backup-failed.service deploy/mem-backup.timer ~/.config/systemd/user/
    systemctl --user daemon-reload && systemctl --user enable --now mem-backup.timer
-   systemctl --user list-timers mem-backup.timer
+   systemctl --user start mem-backup.service && systemctl --user list-timers mem-backup.timer
    ```
 
    The timer runs at 03:30 local; a run missed while the machine was off runs at the next boot. The
-   unit assumes the repository is at `~/code/mem`; edit its `WorkingDirectory` if it is elsewhere.
-   For an off-machine copy, add an `ExecStartPost=` line to your copy of the service that runs
-   `rsync` to wherever you keep them. Never keep the key next to the backups.
+   unit calls the `mem` that `mem setup` installed (`~/.local/bin/mem`). After the backup it runs
+   `mem doctor`, so a pinned model removed by a cache cleanup is caught that night instead of at the
+   next restart of `mem serve`. Any failure starts `mem-backup-failed.service`, a desktop notification
+   (needs `notify-send`). On an unencrypted disk `mem doctor` fails every night: encrypt the store
+   folder (above) or accept the alert.
+
+   Optional extra `ExecStartPost=` lines in your copy of the service: `mem import <vault>` to keep
+   imported notes current, and an off-machine copy of the new `.mbk` files (`rsync`, or an upload to
+   object storage with credentials that may only write). Never keep the key next to the backups.
 
 At most one day of writes is lost on a restore (the vault is its own source: re-import it).
 

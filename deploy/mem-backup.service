@@ -1,11 +1,15 @@
-# systemd user unit: one encrypted backup of both stores (P7). Started nightly by mem-backup.timer.
-# Install and restore drill: docs/backups.md. Safe while mem serve runs (VACUUM INTO).
+# systemd user unit: one encrypted backup of both stores (P7), then `mem doctor`. Started nightly by
+# mem-backup.timer. Install and restore drill: docs/backups.md. Safe while mem serve runs (VACUUM INTO).
 [Unit]
 Description=mem: encrypted nightly backup of the personal and work stores
+OnFailure=mem-backup-failed.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/code/mem
-Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 UMask=0077
-ExecStart=/usr/bin/env uv run --extra models mem backup --keep 14
+ExecStart=%h/.local/bin/mem backup --keep 14
+# After the backup, so a failing check never blocks it. A pinned model deleted by a cache cleanup only
+# shows at the next restart of mem serve; this catches it the same night.
+ExecStartPost=%h/.local/bin/mem doctor
