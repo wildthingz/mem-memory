@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 import sqlite_vec
 
 from mem import catalog, link, read, schema, sessionvec, subjects, window, write
-from mem.common import MemError, ToolResult, fmt_ts
+from mem.common import STORE_NAME, MemError, ToolResult, fmt_ts
 from mem.config import default_config
 from mem.gate import NO_READ_MODEL, Gate, read_gate
 from mem.readmodel import ReadModel
@@ -34,8 +34,8 @@ def doc_text(ctx: str, text: str, embedder: object | None = None) -> str:
 def init_store(path: str | Path, scope: str, fp: str, dim: int) -> sqlite3.Connection:
     """Open (creating if needed) a store file for `scope` whose vectors live in `vec_<fp8>`.
     Refuses a file created for another scope or another embedder fingerprint."""
-    if scope not in ("personal", "work"):
-        raise MemError(f"scope must be 'personal' or 'work', got {scope!r}")
+    if not STORE_NAME.fullmatch(scope):
+        raise MemError(f"scope must match {STORE_NAME.pattern}, got {scope!r}")
     conn = schema.connect(path)
     conn.isolation_level = None  # explicit BEGIN IMMEDIATE in the write path
     table = schema.vec_table_name(fp)

@@ -23,6 +23,9 @@ _ID = re.compile(r"^([mentc])(\d+)$")
 _TS = "%Y-%m-%dT%H:%M:%SZ"
 
 
+STORE_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")  # a store's scope, its /<name>/mcp (ADR 0032)
+
+
 class MemError(ValueError):
     """A request the caller can fix; the message says how."""
 

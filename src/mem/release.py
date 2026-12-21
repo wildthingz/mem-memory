@@ -22,7 +22,7 @@ PUBLIC_PATHS = (
 # Also shipped, and scanned like the rest, but written for the public copy and not in the list above.
 EXTRA_PATHS = (
     "README.md", "AGENTS.md", "CLAUDE.md", "THIRD_PARTY.md", ".gitignore", ".github", ".claude-plugin",
-    ".mcp.json",
+    ".mcp.json", ".dockerignore",
 )  # fmt: skip
 
 # Never public, even inside a public path: working papers, deliverables, results, personal data.

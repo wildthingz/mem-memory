@@ -38,7 +38,7 @@ from starlette.routing import Mount, Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mem import auth, contracts, shipped
-from mem.common import MemError
+from mem.common import STORE_NAME, MemError
 from mem.config import Config
 from mem.gate import NO_READ_MODEL, read_gate
 from mem.hook import HookServer
@@ -49,7 +49,7 @@ from mem.testing import Embedder, Reranker
 
 log = logging.getLogger("mem.serve")
 
-STORE_NAMES = ("personal", "work")
+STORE_NAMES = ("personal", "work")  # the default stores; --store mounts any others (ADR 0032)
 DEFAULT_PORT = 8765
 UNKNOWN_HOST = "unknown"  # events.host of an HTTP call that sent no X-Mem-Host (A12)
 HOST_LABEL = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -337,7 +337,7 @@ def build_app(
             yield
 
     def guarded(name: str, sub: ASGIApp) -> ASGIApp:
-        return auth.AccessGuard(sub, access, f"/{name}/mcp") if access else sub
+        return auth.AccessGuard(sub, access, f"/{name}/mcp", name) if access else sub
 
     mounts: list[Any] = [Mount(f"/{n}", app=HostGuard(guarded(n, sub), allowed_hosts))
                          for n, sub in subs.items()]  # fmt: skip
@@ -345,7 +345,7 @@ def build_app(
         oauth = Router(routes=access.oauth.routes(f"/{n}/mcp" for n in subs))
         mounts.append(Mount("", app=HostGuard(auth.PeerLimited(oauth, access.limiter),
                                               allowed_hosts)))  # fmt: skip
-    middleware = ([Middleware(auth.Audited, log=access.audit, stores=STORE_NAMES)]
+    middleware = ([Middleware(auth.Audited, log=access.audit, stores=servers)]
                   if access and access.audit else [])  # fmt: skip
     return Starlette(routes=[*(routes(models) if models else []), *mounts], lifespan=lifespan,
                      middleware=middleware)  # fmt: skip
@@ -356,10 +356,9 @@ def parse_stores(specs: Sequence[str]) -> dict[str, Path]:
     out: dict[str, Path] = {}
     for spec in specs:
         name, sep, path = spec.partition("=")
-        if not sep or name not in STORE_NAMES or not path or "=" in path or "," in path:
-            raise ValueError(
-                f"--store takes name=path with name one of {', '.join(STORE_NAMES)}, got {spec!r}"
-            )
+        if not sep or not STORE_NAME.fullmatch(name) or not path or "=" in path or "," in path:
+            raise ValueError(f"--store takes name=path, name matching {STORE_NAME.pattern}, "
+                             f"got {spec!r}")  # fmt: skip
         if name in out:
             raise ValueError(f"--store {name} given twice")
         out[name] = Path(path).expanduser()

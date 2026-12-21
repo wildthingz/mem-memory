@@ -158,7 +158,7 @@ def import_(
         list[str] | None,
         typer.Option(
             "--store",
-            help="name=path, name = personal|work. Default: both in "
+            help="name=path, any store name (a-z, 0-9, -). Default: personal and work in "
             "~/.local/share/mem/ (created if missing).",
         ),
     ] = None,
@@ -236,7 +236,9 @@ def serve(
     store: Annotated[
         list[str] | None,
         typer.Option(
-            "--store", help="name=path, name = personal|work. Default: both in ~/.local/share/mem/."
+            "--store",
+            help="name=path, repeatable; any store name (a-z, 0-9, -), served at /<name>/mcp. "
+            "Default: personal and work in ~/.local/share/mem/.",
         ),
     ] = None,
     tz: Annotated[
@@ -326,7 +328,7 @@ def serve(
     config: ConfigOpt = None,
     embedder: StubOpt = "st",
 ) -> None:
-    """Serve recall/get/remember over MCP: HTTP with both stores mounted, or stdio for one.
+    """Serve recall/get/remember over MCP: HTTP with every store mounted, or stdio for one.
     HTTP also serves the loaded models to local tools under /models (D5, mem.models_http).
 
     Refuses to start unless every store's vectors and gate match the config (§3.3)."""
@@ -717,6 +719,10 @@ def token_add(
     host: Annotated[
         str | None, typer.Option(help="With --code: this machine's tailnet name.")
     ] = None,
+    store: Annotated[
+        list[str] | None,
+        typer.Option("--store", help="Limit the token to this store (repeatable); default: all."),
+    ] = None,
 ) -> None:
     """Create a token for LABEL and print it. Only its hash is kept: copy it now."""
     from mem import setup_cmd
@@ -725,7 +731,7 @@ def token_add(
         raise typer.BadParameter("the code names this machine: pass --host <tailnet name>",
                                  param_hint="--host")  # fmt: skip
     try:
-        token = auth_mod.TokenFile(file).add(label)
+        token = auth_mod.TokenFile(file).add(label, store or ())
     except MemError as err:
         _fail([str(err)], "no token created.")
     typer.echo(f"token for {label} (shown once; mem keeps only its hash in {file}):", err=True)
@@ -736,9 +742,9 @@ def token_add(
 
 @token_app.command("list")
 def token_list(file: TokenFileOpt = auth_mod.DEFAULT_TOKEN_FILE) -> None:
-    """The labels that have a token."""
-    for label in auth_mod.TokenFile(file).labels():
-        typer.echo(label)
+    """The labels that have a token, and the stores each may use."""
+    for label, stores in auth_mod.TokenFile(file).stores().items():
+        typer.echo(f"{label}\t{','.join(sorted(stores)) if stores else 'all stores'}")
 
 
 @token_app.command("revoke")

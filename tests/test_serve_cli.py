@@ -14,7 +14,9 @@ from mcp.client.stdio import StdioServerParameters
 from typer.testing import CliRunner
 
 from mem.cli import app
+from mem.common import MemError
 from mem.serve import parse_stores
+from mem.store import init_store
 from tests.helpers import gate_stub_store
 
 
@@ -26,10 +28,32 @@ def test_parse_stores_reads_name_equals_path(tmp_path):
     }
 
 
-@pytest.mark.parametrize("bad", ["personal", "other=/x.db", "personal=/a.db,work=/b.db"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "personal",
+        "personal=/a.db,work=/b.db",
+        "Research=/x.db",
+        "1st=/x.db",
+        "a_b=/x.db",
+        "../x=/x.db",
+        f"{'a' * 33}=/x.db",
+    ],
+)
 def test_parse_stores_rejects_bad_specs(bad):
     with pytest.raises(ValueError, match="--store"):
         parse_stores([bad])
+
+
+def test_parse_stores_takes_any_well_formed_name(tmp_path):
+    """Named stores (ADR 0032): any `^[a-z][a-z0-9-]{0,31}$` name, not only personal and work."""
+    got = parse_stores([f"research={tmp_path}/r.db", f"x{'-' * 31}={tmp_path}/x.db"])
+    assert list(got) == ["research", f"x{'-' * 31}"]
+
+
+def test_a_store_file_refuses_a_malformed_scope(tmp_path):
+    with pytest.raises(MemError, match="scope"):
+        init_store(tmp_path / "t.db", "Not/Valid", "ab" * 32, 8)
 
 
 def test_parse_stores_rejects_duplicates():

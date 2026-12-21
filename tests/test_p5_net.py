@@ -432,6 +432,21 @@ def test_serve_without_tailscale_stays_loopback_only(tmp_path):
         ms.close()
 
 
+def test_allow_host_lets_a_container_name_through_and_nothing_else(tmp_path, monkeypatch):
+    """docs/docker.md: `--host 0.0.0.0 --allow-host mem` answers `http://mem:8765/...`; the
+    DNS-rebinding guard still refuses every other name."""
+    r, calls = _serve_cli(tmp_path, monkeypatch, "--host", "0.0.0.0", "--allow-host", "mem")
+    assert r.exit_code == 0, r.output
+    ms = open_inprocess(tmp_path / "q.db", scope="personal", embedder=HashEmbedder(256))
+    try:
+        assert _status(ms, calls[0]["allow"], "mem:8765") == 200
+        assert _status(ms, calls[0]["allow"], "localhost:8765") == 200
+        assert _status(ms, calls[0]["allow"], "other:8765") == 421
+        assert _status(ms, calls[0]["allow"], "mem.evil.example:8765") == 421
+    finally:
+        ms.close()
+
+
 def test_one_server_answers_on_every_bound_address(tmp_path):
     """run_http's socket set (127.0.0.2 stands in for the tailnet address): both answer."""
     with socket.socket() as s:

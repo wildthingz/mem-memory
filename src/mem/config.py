@@ -29,6 +29,7 @@ from typing import Any
 import yaml
 
 from mem import catalog, pins, window
+from mem.common import STORE_NAME
 from mem.pins import canonical_json
 
 __all__ = [
@@ -258,10 +259,10 @@ def _vault_routes(section: Any) -> dict[str, str]:
         raise ConfigError(f"unknown field(s) in vault: {sorted(unknown)}")
     routes = (section or {}).get("routes") or {}
     if not isinstance(routes, dict):
-        raise ConfigError("vault.routes must map a folder to personal or work")
+        raise ConfigError("vault.routes must map a folder to a store name")
     for folder, store in routes.items():
-        if store not in ("personal", "work"):
-            raise ConfigError(f"vault.routes[{folder!r}] must be personal or work, got {store!r}")
+        if not isinstance(store, str) or not STORE_NAME.fullmatch(store):
+            raise ConfigError(f"vault.routes[{folder!r}] must be a store name, got {store!r}")
     return {str(folder).strip("/"): store for folder, store in routes.items()}
 
 

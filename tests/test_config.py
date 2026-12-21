@@ -269,3 +269,13 @@ def test_new_checks_existing_is_on_by_default_and_out_of_the_fingerprint(tmp_pat
     p.write_text("ingest: {new_checks_existing: 'no'}\n")
     with pytest.raises(config.ConfigError, match="new_checks_existing"):
         config.load(p)
+
+
+def test_vault_routes_take_any_store_name_but_not_a_bad_one(tmp_path):
+    """Named stores (ADR 0032): a route may target any store name `--store` accepts."""
+    p = tmp_path / "config.yaml"
+    p.write_text("vault:\n  routes:\n    research: research\n")
+    assert config.load(p).vault_routes == {"research": "research"}
+    p.write_text("vault:\n  routes:\n    research: Research/X\n")
+    with pytest.raises(config.ConfigError, match="store name"):
+        config.load(p)

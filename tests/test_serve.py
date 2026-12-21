@@ -63,7 +63,7 @@ def http_server(tmp_path):
     servers: dict[str, MemServer] = {}
 
     def serve():
-        for name in ("personal", "work"):
+        for name in ("personal", "work", "research"):  # research: a named store (ADR 0032)
             servers[name] = open_inprocess(tmp_path / f"{name}.db", scope=name, tz="UTC",
                                            embedder=HashEmbedder(256), host="test", clock=_clock)  # fmt: skip
         config = uvicorn.Config(build_app(servers), host="127.0.0.1", port=port, log_level="error")
@@ -119,6 +119,24 @@ def test_stores_are_mounted_separately(http_server):
             return (await w.call_tool("recall", {"query": "espresso"})).structured_content
 
     assert asyncio.run(scenario())["rows"] == []
+
+
+def test_a_named_store_is_served_apart_from_personal(http_server):
+    """`--store research=...` (ADR 0032): served at /research/mcp, never returned by personal."""
+    base, tmp = http_server
+
+    async def scenario():
+        async with _client(base, "research", "home") as r, _client(base, "personal", "home") as p:
+            saved = (await r.call_tool("remember", REMEMBER)).structured_content
+            mine = (await r.call_tool("recall", {"query": "espresso"})).structured_content
+            other = (await p.call_tool("recall", {"query": "espresso"})).structured_content
+            return saved, mine, other
+
+    saved, mine, other = asyncio.run(scenario())
+    assert saved["status"] == "saved" and [r["id"] for r in mine["rows"]] == ["m1"]
+    assert other["rows"] == []
+    assert sqlite3.connect(tmp / "research.db").execute(
+        "SELECT value FROM meta WHERE key = 'scope'").fetchone() == ("research",)  # fmt: skip
 
 
 def test_wire_tool_list_equals_frozen_contract_and_errors_are_tool_errors(http_server):

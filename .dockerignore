@@ -1,0 +1,9 @@
+# Allowlist: the image needs only these (deploy/Dockerfile). Everything else, .venv, .git, data/,
+# bench/ and its datasets included, stays out of the build context.
+*
+!pyproject.toml
+!uv.lock
+!src/
+!skills/mem/
+!deploy/mem.service
+**/__pycache__

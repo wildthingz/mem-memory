@@ -6,6 +6,8 @@
   so exempting loopback would exempt the tailnet. The label names the client in the audit log.
   The file is re-read when it changes, so `mem token revoke` takes effect without a restart.
   The body is read only after the token check, and at most `MAX_BODY` bytes of it (else 413).
+- **Stores per token.** `mem token add <label> --store <name>` (repeatable) limits a token to
+  those stores; `AccessGuard` answers 403 on any other `/<store>/mcp`. No `--store`: every store.
 - **TLS only** (`--tls`). The tailnet reaches mem only through `tailscale serve`'s HTTPS proxy:
   mem binds loopback only, and `AccessGuard` refuses any request that is neither a direct
   loopback client nor forwarded by a loopback proxy with `X-Forwarded-Proto: https`.
@@ -46,7 +48,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from mem.common import MemError
+from mem.common import STORE_NAME, MemError
 
 TOKEN_PREFIX = "mem_"
 DEFAULT_TOKEN_FILE = Path("~/.config/mem/tokens")
@@ -54,6 +56,10 @@ DEFAULT_AUDIT_LOG = Path("~/.local/state/mem/audit.jsonl")
 DEFAULT_OAUTH_STATE = Path("~/.config/mem/oauth.json")
 DEFAULT_RATE_LIMIT = 600  # requests per minute per client; Claude Code makes a few per turn
 _LABEL = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_STORES = rf"{STORE_NAME.pattern}(?:,{STORE_NAME.pattern})*"
+_TOKEN_LINE = re.compile(
+    rf"(?P<label>\S+)\s+sha256:(?P<hash>\S+)(?:\s+stores=(?P<stores>{_STORES}))?"
+)
 _FORWARDED = ("x-forwarded-for", "forwarded", "x-forwarded-proto")
 _NOTE = "mem.audit"  # scope key: what the guards tell the audit log about a request
 
@@ -75,17 +81,20 @@ def _write_private(path: Path, text: str) -> None:
 # ---- tokens -------------------------------------------------------------------------------------
 
 
-class Tokens:
-    """label -> SHA-256 of its token. With `source`, re-read whenever that file changes."""
+Entry = tuple[str, frozenset[str] | None]  # SHA-256 of the token, its stores (None: every store)
 
-    def __init__(self, entries: Mapping[str, str], source: TokenFile | None = None) -> None:
+
+class Tokens:
+    """label -> (SHA-256 of its token, stores). With `source`, re-read whenever it changes."""
+
+    def __init__(self, entries: Mapping[str, Entry], source: TokenFile | None = None) -> None:
         self._entries, self._source = dict(entries), source
         self._stamp = source.stamp() if source else None
 
     def __len__(self) -> int:
         return len(self._refresh())
 
-    def _refresh(self) -> dict[str, str]:
+    def _refresh(self) -> dict[str, Entry]:
         if self._source is not None and (stamp := self._source.stamp()) != self._stamp:
             self._entries, self._stamp = self._source.read(), stamp
         return self._entries
@@ -95,14 +104,22 @@ class Tokens:
         if not token:
             return None
         d, found = _digest(token), None
-        for label, h in self._refresh().items():
+        for label, (h, _) in self._refresh().items():
             if hmac.compare_digest(d, h):
                 found = label
         return found
 
+    def stores_of(self, label: str) -> frozenset[str] | None:
+        """The stores `label` is limited to; None for every store (and for unknown labels)."""
+        return self._refresh().get(label, ("", None))[1]
+
+    def allows(self, label: str, store: str) -> bool:
+        stores = self.stores_of(label)
+        return stores is None or store in stores
+
 
 class TokenFile:
-    """`<label> sha256:<hex>` per line; `#` comments. Written 0600."""
+    """`<label> sha256:<hex> [stores=a,b]` per line; `#` comments. Written 0600."""
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path).expanduser()
@@ -114,7 +131,7 @@ class TokenFile:
             return None
         return st.st_mtime_ns, st.st_size
 
-    def read(self) -> dict[str, str]:
+    def read(self) -> dict[str, Entry]:
         try:
             lines = self.path.read_text(encoding="utf-8").splitlines()
         except FileNotFoundError:
@@ -123,10 +140,10 @@ class TokenFile:
         for n, line in enumerate(lines, 1):
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            parts = line.split()
-            if len(parts) != 2 or not parts[1].startswith("sha256:"):
-                raise MemError(f"{self.path}:{n}: expected `<label> sha256:<hex>`")
-            out[parts[0]] = parts[1].removeprefix("sha256:")
+            if (m := _TOKEN_LINE.fullmatch(line.strip())) is None:
+                raise MemError(f"{self.path}:{n}: expected `<label> sha256:<hex> [stores=a,b]`")
+            stores = frozenset(m["stores"].split(",")) if m["stores"] else None
+            out[m["label"]] = (m["hash"], stores)
         return out
 
     def load(self) -> Tokens:
@@ -135,19 +152,27 @@ class TokenFile:
     def labels(self) -> list[str]:
         return list(self.read())
 
-    def _save(self, entries: Mapping[str, str]) -> None:
-        body = "".join(f"{label} sha256:{h}\n" for label, h in entries.items())
+    def stores(self) -> dict[str, frozenset[str] | None]:
+        return {label: stores for label, (_, stores) in self.read().items()}
+
+    def _save(self, entries: Mapping[str, Entry]) -> None:
+        body = "".join(f"{label} sha256:{h}" + (f" stores={','.join(sorted(st))}" if st else "")
+                       + "\n" for label, (h, st) in entries.items())  # fmt: skip
         _write_private(self.path, "# mem tokens: label sha256(token); `mem token add`\n" + body)
 
-    def add(self, label: str) -> str:
-        """A new token for `label`; only its hash is kept, so this is the one time it is shown."""
+    def add(self, label: str, stores: Iterable[str] = ()) -> str:
+        """A new token for `label`, limited to `stores` if any; only its hash is kept, so this is
+        the one time it is shown."""
         if not _LABEL.match(label):
             raise MemError(f"token label {label!r}: use 1-64 of A-Z a-z 0-9 . _ -")
+        stores = frozenset(stores)
+        if bad := sorted(s for s in stores if not STORE_NAME.fullmatch(s)):
+            raise MemError(f"store {bad[0]!r}: a store name matches {STORE_NAME.pattern}")
         entries = self.read()
         if label in entries:
             raise MemError(f"{label!r} already has a token: `mem token revoke {label}` first")
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
-        self._save({**entries, label: _digest(token)})
+        self._save({**entries, label: (_digest(token), stores or None)})
         return token
 
     def revoke(self, label: str) -> bool:
@@ -414,8 +439,9 @@ class AccessGuard:
     """TLS-only, then bearer token, then rate limit, then the body size cap (`MAX_BODY`), in
     front of one store's MCP app."""
 
-    def __init__(self, app: ASGIApp, access: Access, resource_path: str = "") -> None:
-        self.app, self.access, self.resource_path = app, access, resource_path
+    def __init__(self, app: ASGIApp, access: Access, resource_path: str = "",
+                 store: str | None = None) -> None:  # fmt: skip
+        self.app, self.access, self.resource_path, self.store = app, access, resource_path, store
 
     def _challenge(self, error: str | None) -> str:
         parts = ['Bearer realm="mem"']
@@ -456,6 +482,10 @@ class AccessGuard:
                                                                     else "invalid_token")})  # fmt: skip
                 return
             note(scope, client=label)
+            if self.store and a.tokens is not None and not a.tokens.allows(label, self.store):
+                await refuse(403, "store not allowed",
+                             f"this token may not use the {self.store} store")  # fmt: skip
+                return
             key = f"client:{label}"
         if a.limiter is not None:
             ok, retry = a.limiter.allow(key)
@@ -675,6 +705,10 @@ class OwnerOAuth:
                 name=html.escape(name), redirect=html.escape(str(params.redirect_uri)),
                 req=html.escape(req)), headers=_NO_FRAMES)  # fmt: skip
         owner = self.owner.verify(str(form.get("owner_token", "")).strip())
+        if owner is not None and self.owner.stores_of(owner) is not None:
+            note(request.scope, reason="store-limited owner token")
+            return PlainTextResponse("this token is limited to some stores; approving a "
+                                     "connector needs a token for every store", 403)  # fmt: skip
         if owner is None:
             note(request.scope, reason="bad owner token")
             return PlainTextResponse("not a mem token of this server: nothing approved", 403)

@@ -39,7 +39,7 @@ systemd and Claude Code). A change is done when all of that is green locally.
 | `bench/` | benchmark harness (`uv run bench`), datasets manifests, suites, adapters into `src/mem` |
 | `tests/` | unit and integration tests; `tests/bench_t0/` benchmark self-checks; `tests/e2e/` fresh install |
 | `docs/` | user docs, `architecture.md`, `benchmarks.md`, and `decisions/` (ADRs) |
-| `deploy/` | systemd user units the installer copies |
+| `deploy/` | systemd user units the installer copies; `Dockerfile` and `compose.yaml` ([docs/docker.md](docs/docker.md)) |
 
 ## Invariants the tests guard
 

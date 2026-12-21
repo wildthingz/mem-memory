@@ -225,7 +225,7 @@ def run_import(
     routes: Mapping[str, str],
     render_dir: str = "export",
 ) -> ImportReport:
-    """Import `vault` into the stores ("personal", "work"); the report sums both stores."""
+    """Import `vault` into `stores` (by name); the report sums them."""
     vault = Path(vault)
     report = ImportReport()
     files = scan(vault, render_dir)

@@ -94,6 +94,22 @@ earlier default (the EmbeddingGemma embedder) keep serving when their config nam
 `models: {embedder: embeddinggemma-300m}` and `read: {list_fill: 0, window_boost: false}`; or move
 them to the defaults with `mem reembed`, `mem calibrate` and `mem switch` as above.
 
+## More stores
+
+`personal` and `work` are the defaults. `mem serve --http --store <name>=<path>` (repeatable; a name
+is `a-z`, `0-9` and `-`, up to 32 characters, starting with a letter) mounts any set of stores, each
+at `/<name>/mcp`, over the same loaded models. Name every store you want, defaults included:
+
+```bash
+mem serve --http --store personal=~/.local/share/mem/personal.db \
+  --store work=~/.local/share/mem/work.db --store research=~/.local/share/mem/research.db
+```
+
+Each store is its own file and never answers for another. Register the new one in your client like
+the others (`claude mcp add --transport http --scope user mem-research http://127.0.0.1:8765/research/mcp`,
+plus the token header if you use one). `mem backup` and `mem import` cover `personal` and `work`
+unless given `--store`; a `vault.routes` entry may route a folder to any store.
+
 ## Other flags of `mem serve`
 
 `--host-label` names this machine in the event log (the `X-Mem-Host` header does it for HTTP

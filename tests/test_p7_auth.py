@@ -171,6 +171,54 @@ def test_loopback_is_not_exempt_from_the_token(ms, tokens):
         assert _post(c).status_code == 401
 
 
+def test_a_token_limited_to_a_store_cannot_open_another(ms, tokens, tmp_path):
+    tf, work, _ = tokens  # work-laptop: no --store, so every store
+    research = tf.add("research-bot", ["research"])
+    rs = open_inprocess(tmp_path / "r.db", scope="research", embedder=HashEmbedder(256))
+    log = auth.AuditLog(tmp_path / "audit.jsonl")
+    a = build_app({"personal": ms, "research": rs},
+                  access=auth.Access(tokens=tf.load(), audit=log))  # fmt: skip
+    try:
+        with TestClient(a, base_url="http://127.0.0.1:8765", client=LOCAL) as c:
+
+            def post(store, tok):
+                h = dict(ACCEPT, Authorization=f"Bearer {tok}")
+                return c.post(f"/{store}/mcp", json=_initialize(), headers=h)
+
+            assert post("personal", research).status_code == 403
+            assert post("research", research).status_code == 200
+            assert post("personal", work).status_code == 200
+            assert post("research", work).status_code == 200
+    finally:
+        rs.close()
+    refused = json.loads(log.path.read_text().splitlines()[0])
+    assert (refused["client"], refused["reason"]) == ("research-bot", "store not allowed")
+
+
+def test_an_old_token_file_without_stores_still_loads(tmp_path):
+    work = "mem_old"
+    path = tmp_path / "tokens"
+    path.write_text(
+        f"# mem tokens\nwork-laptop sha256:{hashlib.sha256(work.encode()).hexdigest()}\n"
+    )
+    t = auth.TokenFile(path).load()
+    assert t.verify(work) == "work-laptop" and t.stores_of("work-laptop") is None
+    assert t.allows("work-laptop", "personal") and t.allows("work-laptop", "research")
+    path.write_text("x sha256:ab stores=Bad\n")
+    with pytest.raises(auth.MemError, match="stores="):
+        auth.TokenFile(path).read()
+
+
+def test_token_cli_store_limit_is_listed(tmp_path):
+    path = tmp_path / "tokens"
+    for args in (["research-bot", "--store", "research", "--store", "notes"], ["laptop"]):
+        assert CliRunner().invoke(app, ["token", "add", *args, "--file", str(path)]).exit_code == 0
+    r = CliRunner().invoke(app, ["token", "list", "--file", str(path)])
+    assert r.output.splitlines() == ["research-bot\tnotes,research", "laptop\tall stores"]
+    r = CliRunner().invoke(app, ["token", "add", "x", "--store", "Bad", "--file", str(path)])
+    assert r.exit_code != 0
+
+
 # -- control 2: TLS-only endpoint ------------------------------------------------------------------
 
 
@@ -557,6 +605,16 @@ def test_oauth_consent_needs_an_owner_token(ms, tokens, tmp_path):
     with c:
         r, _, _ = _authorize(c, "mem_not_mine")
     assert r.status_code == 403
+
+
+def test_oauth_consent_refuses_a_store_limited_token(ms, tokens, tmp_path):
+    """Else a research-only token could approve a connector that opens every store."""
+    tf = tokens[0]
+    research = tf.add("research-bot", ["research"])
+    c, _ = _oauth_client(ms, tf, tmp_path)
+    with c:
+        r, _, _ = _authorize(c, research)
+    assert r.status_code == 403 and "every store" in r.text
 
 
 def test_oauth_tokens_survive_a_restart_and_are_stored_hashed(ms, tokens, tmp_path):

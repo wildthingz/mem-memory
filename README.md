@@ -61,6 +61,10 @@ your connection. Something failed? [docs/troubleshooting.md](docs/troubleshootin
 `~/.config/mem/token`, then `claude plugin marketplace add <path to this checkout>` and
 `claude plugin install mem`. Details in [docs/install.md](docs/install.md).
 
+**Docker instead of the systemd service:** `deploy/compose.yaml` runs `mem serve` in a container on
+the GPU, with the stores, tokens and models in volumes; any MCP client connects over HTTP with a token
+([docs/docker.md](docs/docker.md)).
+
 ## The MCP tools
 
 Two servers, `mem-personal` and `mem-work` (separate stores), each with the same six tools:
@@ -112,7 +116,8 @@ sessions (multi-session 59% on M).
 - **GPU only.** Linux and systemd only; no macOS or Windows. The models need about 4 GB of VRAM.
 - **One writer.** One server owns the SQLite files. A second machine connects to it
   ([docs/multi-machine.md](docs/multi-machine.md)); syncing the files between machines is not supported.
-- **Two fixed stores,** `personal` and `work`. One person, not a team.
+- **One person, not a team.** Two stores by default, `personal` and `work`; more with
+  `mem serve --store <name>=<path>` ([docs/use.md](docs/use.md#more-stores)).
 - **Changing models or retrieval settings needs a gate fit** (the shipped gate belongs to the shipped
   config; a one-off LongMemEval download and about ten minutes of GPU, in [docs/install.md](docs/install.md)).
 - **Encryption at rest is your disk's job** (LUKS or gocryptfs); `mem doctor` checks it. Backups are
@@ -134,7 +139,7 @@ record in [docs/decisions/](docs/decisions/) for any change to behaviour or defa
 ## Docs
 
 [Architecture](docs/architecture.md) · [Install](docs/install.md) · [Use](docs/use.md) · [Vault import and render](docs/vault.md) ·
-[Backups and encryption](docs/backups.md) · [Two machines](docs/two-machines.md) · [Multiple machines (server side)](docs/multi-machine.md) · [Other harnesses](docs/harnesses.md) ·
+[Docker](docs/docker.md) · [Backups and encryption](docs/backups.md) · [Two machines](docs/two-machines.md) · [Multiple machines (server side)](docs/multi-machine.md) · [Other harnesses](docs/harnesses.md) ·
 [Troubleshooting](docs/troubleshooting.md) ·
 [Benchmarks](docs/benchmarks.md) · [Design decisions](docs/decisions/)
 

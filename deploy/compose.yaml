@@ -1,0 +1,46 @@
+# mem as a container on an NVIDIA GPU. Guide: docs/docker.md. From the repository root:
+#   docker compose -f deploy/compose.yaml up -d --build
+name: mem
+services:
+  mem:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: mem
+    command:
+      - serve
+      - --http
+      - --host=0.0.0.0
+      - --port=8765
+      - --token-file=/config/tokens
+      - --store=personal=/data/personal.db
+      - --store=work=/data/work.db
+      # more stores: one line each, e.g. --store=research=/data/research.db (docs/docker.md)
+      - --allow-host=mem  # other containers call http://mem:8765/<store>/mcp
+    environment:
+      HF_HUB_OFFLINE: "1"  # the models are fetched once (`run --rm -e HF_HUB_OFFLINE=0 mem doctor --fetch`)
+      TZ: ${TZ:-UTC}  # the zone of date-only inputs
+    volumes:
+      - data:/data  # the stores, backups and the audit log
+      - config:/config  # tokens, backup.key, optional config.yaml
+      - models:/models  # the Hugging Face cache (HF_HOME)
+    ports:
+      - 127.0.0.1:${MEM_PORT:-8765}:8765  # this machine only; other machines: docs/docker.md
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:  # /models answers loopback only, once the models are loaded
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/models', timeout=5)"]
+      interval: 5m  # each check is an audit-log line
+      timeout: 10s
+      start_period: 120s
+      start_interval: 10s  # checks during start_period, so readiness shows within seconds
+    restart: unless-stopped
+volumes:
+  data:
+  config:
+  models:
