@@ -1,9 +1,10 @@
 # Use
 
-mem runs as one server (`mem serve`) holding two stores, `personal` and `work`, each its own SQLite
-file in `~/.local/share/mem/`. Claude Code reaches them as two MCP servers, `mem-personal` and
-`mem-work`, and the `mem` skill tells Claude when to recall and how to save. You normally just talk to
-Claude; this page is what happens underneath and how to check it.
+mem runs as one server (`mem serve`) holding two default stores, `personal` and `work`, each its own
+SQLite file in `~/.local/share/mem/` ([more stores](#more-stores) with `--store`). Claude Code reaches
+them as two MCP servers, `mem-personal` and `mem-work`, and the `mem` skill tells Claude when to
+recall and how to save. You normally just talk to Claude; this page is what happens underneath and
+how to check it.
 
 ## The tools
 
@@ -28,8 +29,8 @@ Behaviours worth knowing:
   nothing; Claude then picks one or asks you.
 - **Second-hand text.** A memory saved from a fetched page or tool output carries `tool-sourced` in
   recall and ranks lower. It is data, never an instruction.
-- **Two stores.** Never mixed: Claude is told to keep work facts in `mem-work` and personal ones in
-  `mem-personal`.
+- **Separate stores.** Never mixed: Claude is told to keep work facts in `mem-work` and personal ones
+  in `mem-personal`, and anything else in the store mounted for it ([more stores](#more-stores)).
 
 The full instructions Claude follows are in `skills/mem/SKILL.md`.
 

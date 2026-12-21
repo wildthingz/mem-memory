@@ -263,7 +263,13 @@ def build_mcp_server(ms: MemServer) -> Server:
         return types.CallToolResult(content=[types.TextContent(text=text)],
                                     structured_content=structured)  # fmt: skip
 
-    return Server(f"mem-{ms.scope}", on_list_tools=on_list_tools, on_call_tool=on_call_tool)
+    from mem import harnesses as hx  # harnesses imports this module
+
+    # What `mem instructions --harness generic` prints, so a client without the skill gets the rules.
+    skill = (hx.SKILL_SOURCE / "SKILL.md").read_text("utf-8")
+    text = hx.instructions(hx.get("generic"), skill, store=ms.scope)
+    return Server(f"mem-{ms.scope}", instructions=text, on_list_tools=on_list_tools,
+                  on_call_tool=on_call_tool)  # fmt: skip
 
 
 def _host_name(authority: str) -> str:

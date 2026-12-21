@@ -593,10 +593,13 @@ def _items(lines: list[str]) -> list[str]:
     return items
 
 
-def instructions(h: Harness, skill: str) -> str:
+def instructions(h: Harness, skill: str, store: str | None = None) -> str:
     """The short recall/save rules for `h`, cut from the text of SKILL.md. Fails when SKILL.md no
-    longer has a section this is built from, so the snippet cannot drift without a test failing."""
+    longer has a section this is built from, so the snippet cannot drift without a test failing.
+    `store`: a named store other than personal/work gets its own Stores rule (ADR 0032), as
+    `mem serve` sends it on initialize; the default pair keeps SKILL.md's."""
     sections = _sections(skill)
+    named = store not in (None, *STORE_NAMES)
     blocks: list[str] = []
     for title, keep in _FROM_SKILL:
         full = next((t for t in sections if t.startswith(title)), None)
@@ -610,11 +613,15 @@ def instructions(h: Harness, skill: str) -> str:
                     f"SKILL.md section '{title}' lost the rules the snippet is built from"
                 )
             body = "\n".join(body).splitlines()
+        if named and title == "Stores":
+            rule = f"- You are connected to `mem-{store}`. Keep what you save here to its purpose;"
+            body = [f"{rule} ask if unsure where something belongs."]
         blocks.append("\n".join([f"## {full}", *body]))
+    servers = f"`mem-{store}` MCP server" if named else "`mem-personal` and `mem-work` MCP servers"
     head = (
         "# mem: long-term memory\n\n"
         "Generated from skills/mem/SKILL.md by `mem instructions`; edit that file, not this one.\n"
-        "The tools come from the `mem-personal` and `mem-work` MCP servers.\n"
+        f"The tools come from the {servers}.\n"
     )
     text = head + "\n" + "\n\n".join(blocks) + "\n"
     return _CURSOR_HEAD + text if h.name == "cursor" else text

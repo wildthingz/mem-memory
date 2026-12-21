@@ -165,4 +165,5 @@ a decision for you, not a default; see ADR 0018.)
 `mem mcp-config --harness generic` prints both forms (HTTP with headers, and stdio) in the JSON shape most clients accept;
 rename `type`, `url` and `headers` as the client's docs say (`httpUrl`, `serverUrl`, `streamable-http`). For the rules, copy
 [`docs/instructions.md`](instructions.md), which is `mem instructions --harness generic` for the current `SKILL.md`; a
-test fails when it is out of date.
+test fails when it is out of date. The server also sends that text as the MCP `instructions` of `initialize`, so a client
+that passes server instructions to its model needs nothing pasted.

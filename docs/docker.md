@@ -85,7 +85,8 @@ claude mcp add --transport http --scope user mem-personal http://127.0.0.1:8765/
 One entry per store (`mem-work` at `/work/mcp`, and so on). `X-Mem-Host` is optional; it names the
 client in the event log. Other harnesses take the same URL and header
 ([harnesses.md](harnesses.md)). The agent skill (`skills/mem/SKILL.md`) tells the agent when to recall
-and what to save; copy it to wherever your harness reads skills.
+and what to save; copy it to wherever your harness reads skills. Each store also sends the same rules
+as the MCP `instructions` on connect, written for that store.
 
 From another container, put it on the same Docker network as `mem` and use
 `http://mem:8765/<store>/mcp`. The server answers only the Host names it knows (a guard against DNS

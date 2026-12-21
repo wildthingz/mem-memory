@@ -154,3 +154,37 @@ def test_wire_tool_list_equals_frozen_contract_and_errors_are_tool_errors(http_s
         (t["name"], t["inputSchema"], t["structuredContent"]) for t in frozen
     ]
     assert bad.is_error and "text is required" in bad.content[0].text
+
+
+def _initialize_instructions(tmp_path, scope):
+    """`instructions` of an HTTP `initialize` on /<scope>/mcp: the rules a client without the
+    skill gets (the same text as `mem instructions --harness generic`)."""
+    import json
+
+    from starlette.testclient import TestClient
+
+    ms = open_inprocess(tmp_path / f"{scope}.db", scope=scope, embedder=HashEmbedder(256))
+    body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "t", "version": "1"}}}  # fmt: skip
+    try:
+        with TestClient(build_app({scope: ms}), base_url="http://127.0.0.1:8765") as c:
+            r = c.post(f"/{scope}/mcp", json=body,
+                       headers={"Accept": "application/json, text/event-stream"})  # fmt: skip
+    finally:
+        ms.close()
+    assert r.status_code == 200, r.text
+    data = next(ln[5:] for ln in r.text.splitlines() if ln.startswith("data:")) if (
+        "event-stream" in r.headers["content-type"]) else r.text  # fmt: skip
+    return json.loads(data)["result"]["instructions"]
+
+
+def test_initialize_sends_the_recall_and_save_rules(tmp_path):
+    text = _initialize_instructions(tmp_path, "personal")
+    assert "`recall`" in text and "Never cross them" in text and "`mem-work`" in text
+
+
+def test_a_named_store_gets_rules_for_itself_only(tmp_path):
+    text = _initialize_instructions(tmp_path, "research")
+    assert "`mem-research`" in text and "`recall`" in text
+    assert "mem-work" not in text and "mem-personal" not in text and "Never cross" not in text

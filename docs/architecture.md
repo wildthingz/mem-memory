@@ -19,9 +19,12 @@ flowchart LR
 
 ## The pieces
 
-- **One server, two stores.** `mem serve` (a systemd user service, `127.0.0.1:8765` by default) mounts
-  the `personal` and `work` stores and exposes each as its own MCP server (`mem-personal`,
-  `mem-work`), with the same six tools: `recall`, `get`, `remember`, `link`, `subjects`, `forget`
+- **One server, two default stores.** `mem serve` (a systemd user service or a container,
+  [docker.md](docker.md); `127.0.0.1:8765` by default) mounts the `personal` and `work` stores, or
+  any set of named stores ([use.md](use.md#more-stores), [ADR 0032](decisions/0032-named-stores.md)),
+  and exposes each as its own MCP server (`mem-personal`, `mem-work`, `mem-<name>`; a token
+  [may be limited](docker.md#a-token-per-client) to some stores), with the
+  same six tools: `recall`, `get`, `remember`, `link`, `subjects`, `forget`
   (`src/mem/contracts/mcp_tools.json` is the frozen schema). Only `mem serve` loads models; other
   commands that need them borrow the server's over a local endpoint (`models_http.py`).
 - **A store is one SQLite file** (`~/.local/share/mem/<scope>.db`, WAL mode) with FTS5 for keywords and

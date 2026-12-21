@@ -113,7 +113,8 @@ sessions (multi-session 59% on M).
 
 ## Limitations
 
-- **GPU only.** Linux and systemd only; no macOS or Windows. The models need about 4 GB of VRAM.
+- **GPU only.** Linux with an NVIDIA GPU, run as a systemd user service or a container
+  ([docs/docker.md](docs/docker.md)); no macOS or Windows. The models need about 4 GB of VRAM.
 - **One writer.** One server owns the SQLite files. A second machine connects to it
   ([docs/multi-machine.md](docs/multi-machine.md)); syncing the files between machines is not supported.
 - **One person, not a team.** Two stores by default, `personal` and `work`; more with
@@ -140,7 +141,7 @@ record in [docs/decisions/](docs/decisions/) for any change to behaviour or defa
 
 [Architecture](docs/architecture.md) · [Install](docs/install.md) · [Use](docs/use.md) · [Vault import and render](docs/vault.md) ·
 [Docker](docs/docker.md) · [Backups and encryption](docs/backups.md) · [Two machines](docs/two-machines.md) · [Multiple machines (server side)](docs/multi-machine.md) · [Other harnesses](docs/harnesses.md) ·
-[Troubleshooting](docs/troubleshooting.md) ·
+[Troubleshooting](docs/troubleshooting.md) · [Agent instructions](docs/instructions.md) ·
 [Benchmarks](docs/benchmarks.md) · [Design decisions](docs/decisions/)
 
 ## Licence
