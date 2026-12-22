@@ -13,7 +13,7 @@ import time
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
-from mem import chain
+from mem import chain, guard
 from mem.common import PREFIX, MemError, ToolResult, norm, parse_id
 
 if TYPE_CHECKING:
@@ -100,6 +100,7 @@ def link(
     session: str | None = None, host: str | None = None,
 ) -> ToolResult:  # fmt: skip
     started = time.perf_counter()
+    guard.check([note], tool_sourced=False)  # refuses a secret
     args = {"src": src, "rel": rel, "dst": dst, "note": note, "remove": remove}
     conn = store.conn
     with _write(conn):
@@ -257,6 +258,7 @@ def forget(
     conn = store.conn
     if not reason.strip():
         raise MemError("reason is required: say why the memory is wrong")
+    guard.check([reason], tool_sourced=False)  # refuses a secret
     with _write(conn):
         node = _node(conn, id)
         if node["origin"] == "import":

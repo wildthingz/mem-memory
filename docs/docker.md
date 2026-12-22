@@ -16,7 +16,7 @@ Inside the container the default paths point at these volumes, so `mem token add
 
 ## Requirements
 
-Docker with Compose v2, an NVIDIA GPU with at least 4 GB free VRAM, and the
+Docker with Compose v2, an NVIDIA GPU with at least 6 GB free VRAM, and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) so
 that containers can use the GPU. The image is about 6 GB, mostly PyTorch and CUDA.
 
@@ -106,13 +106,30 @@ Then back up on a timer from the host, for example a cron line or a systemd time
 
 ```bash
 docker compose -f /path/to/mem/deploy/compose.yaml exec -T mem mem backup
-docker compose -f /path/to/mem/deploy/compose.yaml cp mem:/data/backups ./mem-backups
+docker compose -f /path/to/mem/deploy/compose.yaml cp mem:/data/backups/. ./mem-backups
 ```
 
 `mem backup` writes an encrypted snapshot of each store to `/data/backups` (safe while serving) and
 keeps the last 14. It covers `personal` and `work`; with more stores, name them all:
 `mem backup --store personal=/data/personal.db --store work=/data/work.db --store research=/data/research.db`.
-The `cp` puts a copy outside the volume. Restoring and checking a backup: [backups.md](backups.md).
+The `cp` puts a copy outside the volume (`mkdir -p mem-backups` first).
+
+To restore, stop the server, move the old store aside and restore into its place:
+
+```bash
+docker compose down
+docker compose run --rm --entrypoint sh mem -c 'mkdir -p /data/broken && mv /data/personal.db* /data/broken/'
+docker compose run --rm mem restore /data/backups/personal-<stamp>.mbk --to /data/personal.db
+docker compose up -d
+```
+
+`docker compose down` keeps the volumes. **`docker compose down -v` deletes them**: the stores, the tokens, the
+backups in `/data/backups` and the backup key.
+
+## Upgrade
+
+Back up, then `git pull && docker compose build && docker compose up -d`. Stores are migrated when the new version
+first opens them, and an older image then refuses them.
 
 ## From other machines
 
@@ -132,4 +149,6 @@ Do not publish port 8765 on `0.0.0.0`: plain HTTP would carry the tokens in clea
 
 Without `/config/config.yaml` mem uses the built-in defaults the shipped gate was fitted on. To change
 settings, put a `config.yaml` there (`docker compose cp config.yaml mem:/config/config.yaml`) and restart; see
-[use.md](use.md#configuration).
+[use.md](use.md#configuration). A changed model or retrieval setting needs a gate of its own, which the image cannot
+fit (it has no benchmark data): [fit it from a checkout](install.md#fit-a-gate-for-a-changed-config), copy the file in and run `mem switch`
+with the server stopped.

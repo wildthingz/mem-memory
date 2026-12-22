@@ -4,7 +4,6 @@ Every test builds a throwaway git repo that looks like mem's, with private paths
 public ones, so a wrong copy shows up as a path that should not be there. The denylist words are
 decoded at run time so this file does not match its own scan."""
 
-import base64
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,7 +16,7 @@ from mem.cli import app
 from mem.common import MemError
 
 ROOT = Path(__file__).parents[1]
-HIT = base64.b64decode("enpwcml2YXRld29yZDI=").decode()  # one denied word (the owner's first name)
+HIT = "quuxword"  # the one word on the made-up repo's denylist
 PUBLIC = {
     "src/mem/__init__.py": "",
     "src/mem/a.py": "x = 1\n",
@@ -42,6 +41,7 @@ PRIVATE = {
     "BRIEF.md": "brief\n",
     "BRIEF-v3.md": "brief\n",
     "deliverables/report.md": "report\n",
+    release.DENYLIST: f"# words\n{HIT}\n",
     "review/r.md": "review\n",
     "research/n.md": "notes\n",
     "data/x.db": "db\n",
@@ -159,6 +159,13 @@ def test_export_fails_on_a_hit_in_an_extra_path(tmp_path):
     with pytest.raises(MemError, match="public-clean"):
         release.export(target, repo)
     assert not target.exists() or not any(target.iterdir())
+
+
+def test_export_refuses_to_run_without_the_word_list(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / release.DENYLIST).unlink()
+    with pytest.raises(MemError, match="public-clean"):
+        release.export(tmp_path / "public", repo)
 
 
 def test_export_ref_picks_the_commit(tmp_path):

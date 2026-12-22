@@ -1,11 +1,11 @@
 """MEM2-261: the release skill is the mem2-202 skill (v1). The owner's pooled 9b-E2 verdict (2026-10-28): skill v4
 (MEM2-248 + MEM2-257: v1 plus save rules for `about`, `supersedes` and `needs_choice`) does not ship; over two
 B-W5 replays pooled it gave conflict_action 0.881 (< 0.926, tune-r6) and about_fill 0.961 (< 0.98). v4 stays
-on `bosmang/mem2-257` as the record. The text here is the mem2-202 one, byte for byte, but for the two
+on `mem2-257` as the record. The text here is the mem2-202 one, byte for byte, but for the two
 version lines (frontmatter `metadata.version` and the heading) that say it is v1. Option E's v2 read rules
 (counting, a later update, paging) are not in it either. ADR 0027's `needs_choice` code stays in the server.
 MEM2-274: the open-source release (MEM2-246) words the user they/them; those pronoun edits, listed in
-`PRONOUNS`, are the only other difference allowed."""
+`PRONOUNS`, and the corrected statements in `FACTS` are the only other differences allowed."""
 
 import hashlib
 import re
@@ -16,20 +16,47 @@ import pytest
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "mem" / "SKILL.md"
 TEXT = SKILL.read_text(encoding="utf-8")
 
-# sha256 of `git show bosmang/mem2-202:skills/mem/SKILL.md` (5,708 bytes)
+# sha256 of `git show mem2-202:skills/mem/SKILL.md` (5,708 bytes)
 V1_SHA256 = "47b6d3231c4082ba54b225d046fbfe7a17c411f44733ea0087140cfef62b8ceb"
 VERSION_LINES = ('metadata:\n  version: "1"\n', "")
-V1_HEADING = ("# Memory (mem skill v1, P3 write path)\n", "# Memory (mem v1, P3 write path)\n")
+V1_HEADING = ("# Memory (mem skill v1)\n", "# Memory (mem v1, P3 write path)\n")
 # (release text, mem2-202 text): the neutral wording of MEM2-246, each once
 PRONOUNS = (
     ("Before stating their preferences", "Before stating his preferences"),
-    ("If they ask about the older value", "If he asks about the older value"),
     ("only when they said it themselves", "only when he said it himself"),
     ("recall until they review it", "recall until he reviews it"),
     ("Tell them in one line; do not", "Tell him in one line; do not"),
     ("or ask them, or pass", "or ask him, or pass"),
     ("even if they never said", "even if he never said"),
     ("Tell them in one line what you did", "Tell him in one line what you did"),
+)
+
+# (release text, mem2-202 text): statements about the server that had become untrue (ADR 0039). The save
+# rules, which B-W5 measured, are untouched.
+FACTS = (
+    (
+        (
+            "- A calibrated relevance gate decides what comes back; `p` is a row's probability of being relevant.\n"
+            "  When nothing clears the gate the whole answer is one line: `no relevant memories (best .22)`.\n"
+            '  An answer that says `list mode` ("how many", "which") also holds rows that only nearly match: check\n'
+            "  each one before you count it.\n"
+        ),
+        (
+            "- Every row passed a calibrated relevance gate; `p` is its probability of being relevant. When\n"
+            "  nothing clears the gate the whole answer is one line: `no relevant memories (best .22)`.\n"
+        ),
+    ),
+    (  # only with read.conflict_guard on, which is off by default; the row explains itself
+        "- `tool-sourced` on a row:",
+        (
+            "- `hidden m12 · possibly superseded by m45 · get m12 to see it` under the rows: two memories about one\n"
+            "  subject looked like an update that was never linked; only the later one is shown. Use the shown one.\n"
+            "  If he asks about the older value, `get m12`. If it really was an update, `link m45 supersedes m12`\n"
+            "  (the guard never writes; the evening review lists these pairs).\n"
+            "- `tool-sourced` on a row:"
+        ),
+    ),
+    ("read-only through memory: ", "read-only through memory (arrive in P4): "),
 )
 
 # One phrase per rule that is not in v1: skill v4's three save rules and Option E's v2 read rules.
@@ -49,7 +76,7 @@ _NOT_V1 = (
 
 def _as_mem2_202(text: str) -> str:
     text = text.replace(*VERSION_LINES, 1).replace(*V1_HEADING, 1)
-    for neutral, v1 in PRONOUNS:
+    for neutral, v1 in (*PRONOUNS, *FACTS):
         assert text.count(neutral) == 1, neutral
         text = text.replace(neutral, v1)
     return text
@@ -95,6 +122,6 @@ def test_the_checks_are_falsifiable():
 
 
 def test_every_generated_snippet_carries_no_later_rule():
-    hx = pytest.importorskip("mem.harnesses")  # on bosmang/setup-integrate; runs once merged
+    hx = pytest.importorskip("mem.harnesses")  # on setup-integrate; runs once merged
     for name in hx.HARNESSES:
         assert _later_rules(hx.instructions(hx.get(name), TEXT)) == [], name

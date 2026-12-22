@@ -10,6 +10,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mem import guard
 from mem.common import PREFIX, estimate_tokens
 
 REVIEW_N = 10
@@ -23,15 +24,17 @@ def core_index(conn: sqlite3.Connection, budget: int = 800) -> str:
     P7 migration has not reached yet has none."""
     cols = {r[1] for r in conn.execute("PRAGMA table_info(nodes)")}
     held = " AND quarantine IS NULL" if "quarantine" in cols else ""
+    tool = "tool_sourced" if "tool_sourced" in cols else "0"
     rows = conn.execute(
-        "SELECT id, type, date, name FROM nodes"
+        f"SELECT id, type, date, name, {tool} FROM nodes"
         f" WHERE kind = 'memory' AND status = 'active' AND valid_to IS NULL{held}"
         " ORDER BY pinned DESC, recorded_at DESC, id DESC"
     )  # fmt: skip
     out = [CORE_HEADER]
     used = estimate_tokens(CORE_HEADER)
-    for nid, typ, day, name in rows:
+    for nid, typ, day, name, second_hand in rows:
         line = f"{PREFIX['memory']}{nid} · {typ} · {day} · {name}"
+        line += f" · {guard.TOOL_FLAG}" if second_hand else ""
         used += estimate_tokens(line + "\n")
         if used > budget:
             break
@@ -111,8 +114,9 @@ def daily_sample(
 
 
 def _row(conn: sqlite3.Connection, ident: str) -> str:
+    node = "(SELECT node_id FROM chunks WHERE id = ?)" if ident.startswith("c") else "?"
     r = conn.execute(
-        "SELECT type, date, name FROM nodes WHERE id = ?", (int(ident[1:]),)
+        f"SELECT type, date, name FROM nodes WHERE id = {node}", (int(ident[1:]),)
     ).fetchone()  # fmt: skip
     return f"{ident} · {r[0]} · {r[1]} · {r[2]}" if r else ident
 

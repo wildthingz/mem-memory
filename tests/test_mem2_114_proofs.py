@@ -5,7 +5,7 @@ F14 (new, minor): the F13 fix shares one `_NOUN` list between the first `overrid
 `before/earlier` alternative. Adding `conversation` to that list for the second use also widens
 the first: `forget the previous conversation`, `ignore the earlier conversation` now quarantine
 first-hand text that addresses no assistant and forges no prompt. On 82540d1 (before the fix)
-these were saved. Fails on bosmang/mem2-113 e49eeef.
+these were saved. Fails on mem2-113 e49eeef.
 """
 
 import pytest

@@ -10,12 +10,12 @@ for the folder holding the stores (`~/.local/share/mem`):
 ```
 [ok  ] at-rest: ... on dm-crypt (...)
 [ok  ] at-rest: ... on gocryptfs (...)
-[FAIL] at-rest: ... is NOT encrypted at rest (...)
+[warn] at-rest: ... is NOT encrypted at rest (...)
 ```
 
-It also fails when it cannot tell (no `findmnt` or `lsblk`, tmpfs). On a throwaway machine,
-`mem doctor --allow-unencrypted` reports the row as a warning and appends a line to
-`~/.local/state/mem/doctor.jsonl`; do not use it on the machine that holds your real memories.
+It also warns when it cannot tell (no `findmnt` or `lsblk`, tmpfs). To make both a failure, set
+`security: {at_rest_required: true}` in `config.yaml`; `mem doctor --allow-unencrypted` then turns it back
+into a warning for one run and logs that to `~/.local/state/mem/doctor.jsonl`.
 
 To encrypt the store folder without reinstalling, with gocryptfs (stop the server first):
 
@@ -30,8 +30,10 @@ systemctl --user start mem
 shred -u ~/.local/share/mem.plain/*.db* && rm -r ~/.local/share/mem.plain
 ```
 
-Mount it after every login, before `mem serve` starts; otherwise the server creates new empty stores
-in the empty mount point (`mountpoint ~/.local/share/mem` checks). `shred` cannot overwrite in place on
+From now on the folder has to be mounted before `mem serve` starts; otherwise the server creates new empty
+stores in the empty mount point. So stop it from starting by itself (`systemctl --user disable mem`; a later
+`mem setup` enables it again) and after each login run
+`gocryptfs ~/.mem-cipher ~/.local/share/mem && systemctl --user start mem`. `shred` cannot overwrite in place on
 SSDs or copy-on-write filesystems, so the old plaintext may survive in free blocks; only full-disk
 encryption from the start removes that risk.
 
@@ -59,6 +61,9 @@ or a cut-off tail are all rejected. The `.mbk` files can go anywhere (a NAS, a U
    ls -l ~/.local/share/mem/backups/
    ```
 
+   It covers `personal` and `work`. With more stores, name them all: `--store personal=<path> --store work=<path>
+   --store research=<path>`, here and in the nightly unit below.
+
    One file per store, `<store>-<UTC timestamp>.mbk`, mode 600. By default the newest 14 per store are
    kept (`--keep`). Even an empty store is about 1.2 MB, because the vector index allocates its chunks
    up front.
@@ -75,8 +80,7 @@ or a cut-off tail are all rejected. The `.mbk` files can go anywhere (a NAS, a U
    unit calls the `mem` that `mem setup` installed (`~/.local/bin/mem`). After the backup it runs
    `mem doctor`, so a pinned model removed by a cache cleanup is caught that night instead of at the
    next restart of `mem serve`. Any failure starts `mem-backup-failed.service`, a desktop notification
-   (needs `notify-send`). On an unencrypted disk `mem doctor` fails every night: encrypt the store
-   folder (above) or accept the alert.
+   (needs `notify-send`): the alert also comes when the backup went well and only the check failed.
 
    Optional extra `ExecStartPost=` lines in your copy of the service: `mem import <vault>` to keep
    imported notes current, and an off-machine copy of the new `.mbk` files (`rsync`, or an upload to
@@ -95,8 +99,8 @@ systemctl --user start mem
 ```
 
 `mem restore` decrypts into a **new** file (it refuses to overwrite) and verifies the sha256 and
-SQLite's `integrity_check`. Move the old `-wal` and `-shm` files aside with the store: a stale WAL next
-to the restored file would be applied to it and corrupt it. On a new machine, first put the key back:
+SQLite's `integrity_check`. It also refuses while an old `-wal` or `-shm` file lies next to the target,
+because SQLite would apply it to the restored store. On a new machine, first put the key back:
 `install -m 600 /dev/stdin ~/.config/mem/backup.key`, paste the 64 hex characters, then Ctrl-D.
 
 ### Check that backups work (do this once, then monthly)
@@ -128,4 +132,5 @@ Pass: `0 diff lines` for both stores. A backup restored with a different key fai
 | `cannot decrypt: wrong key or corrupted backup` | other key, or damaged file | try the right key, otherwise an older `.mbk` |
 | `backup is truncated` / `not a mem backup (bad magic)` | incomplete copy, or not a `.mbk` | use another copy |
 | `... exists; restore only writes a new file` | `--to` exists | pick a new path, or move the old store aside |
+| `... of an earlier ... are still in ...` | the old store's `-wal` or `-shm` file is next to `--to` | move it aside with the old store |
 | `snapshot of ... failed integrity_check` | the live store is damaged; no backup was written | keep the last good `.mbk` files (they are not pruned on failure) and restore |

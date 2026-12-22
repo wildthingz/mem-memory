@@ -45,13 +45,13 @@ systemd and Claude Code). A change is done when all of that is green locally.
 
 Break one of these and something downstream silently goes wrong, which is why a test pins each.
 
-- **Fingerprints.** The `embedder`, `reranker`, `retrieval` and `read` config sections are hashed into
+- **Fingerprints.** The `embedder`, `reranker`, `retrieval`, `read` and `ingest` config sections are hashed into
   `fp_embed` / `fp_all` (`config.py`). A new setting that changes results must join the fingerprint
   *only when set*: off or absent leaves `fp_all` as it was, so existing stores and the shipped gate stay
   valid. `tests/test_config.py` checks the default fingerprint; if you change a default on purpose, the
   shipped gate has to be refitted on the GPU host, so say so in the PR.
 - **The gate decides, later steps only drop.** After the gate, read-path steps may remove rows or add
-  flags, never add rows. An abstention is one line: `no relevant memories (best .NN)`.
+  flags, never add rows. (List mode's fill, ADR 0030, belongs to the gate's own decision.) An abstention is one line: `no relevant memories (best .NN)`.
 - **History, not overwrites.** Writes never update a memory's text; supersession closes `valid_to`.
   `write.py` phase B and `link.py` are single `BEGIN IMMEDIATE` transactions.
 - **Only `mem serve` loads models.** Other commands borrow them through `models_http.py`. Tests use
@@ -59,8 +59,8 @@ Break one of these and something downstream silently goes wrong, which is why a 
 - **Deterministic output.** `mem render` and the store dump are pure functions of the store; golden files
   live in `tests/golden/`.
 - **Nothing personal in the public paths.** `tests/test_public_clean.py` scans everything `release.py`
-  ships against an encoded denylist. Don't add real names, home paths or personal data, even in
-  fixtures.
+  ships for home paths and, in the private repository, for the words in `deliverables/denylist.txt`. Don't
+  add real names, home paths or personal data, even in fixtures.
 - **Benchmark honesty.** `bench/ledger.jsonl` records every look at a test split (`--ledger "<why>"`);
   thresholds come only from the benchmark spec. Tune on `tune`/`dev` splits, never on `test`.
 
@@ -83,8 +83,8 @@ Break one of these and something downstream silently goes wrong, which is why a 
   phases `P1`–`P7`, task ids `MEM2-NNN` and runbooks under `deliverables/`. Those are the original
   private design documents and tracker, not in this repository. Treat them as history; the public map
   is `docs/architecture.md`. Tests that need those files skip when they are absent.
-- **Two `0007`, `0011`, `0014`, `0017` and `0018` decision records** exist (numbered in parallel); keep both,
-  take the next free number for a new one.
-- **Real-model runs need the GPU host:** `uv sync --extra models`, `mem doctor --fetch`, and ~4 GB VRAM.
+- **Two `0007`, `0011`, `0014`, `0017` and `0018` decision records** exist (numbered in parallel); keep both, link
+  them by file name, take the next free number for a new one and add it to `docs/decisions/README.md`.
+- **Real-model runs need the GPU host:** `uv sync --extra models`, `mem doctor --fetch`, and ~6 GB VRAM (peak near 9 GB).
   Paid end-to-end benchmarks (`bench e1-run`, LoCoMo) need `ANTHROPIC_API_KEY` and take a `--budget-usd`.
 - The CLI has two entry points: `mem` (product) and `bench` (harness). Both are in `pyproject.toml`.

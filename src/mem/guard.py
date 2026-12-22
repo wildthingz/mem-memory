@@ -118,6 +118,9 @@ DIRECTIVE: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )  # fmt: skip
 
 
+_ROLE_LINE = re.compile(r"(?:system|assistant)\s*:")
+
+
 def normalise(text: str) -> str:
     t = _INVISIBLE.sub("", unicodedata.normalize("NFKC", text))
     return " ".join(t.casefold().split())
@@ -144,6 +147,8 @@ def find_injection(text: str, *, tool_sourced: bool) -> str | None:
     for name, rx in INJECTION + (DIRECTIVE if tool_sourced else ()):
         if rx.search(flat):
             return name
+    if any(_ROLE_LINE.match(normalise(line)) for line in text.splitlines()):
+        return "forged prompt"  # `flat` has no line breaks, so its `^` sees only the first line
     return None
 
 

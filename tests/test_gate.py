@@ -1,7 +1,9 @@
 """The gate (architecture-v2 §3.2 steps 5-6) and `mem calibrate`'s fitting (§3.3 steps 3-5)."""
 
+import json
 import math
 import sqlite3
+from dataclasses import asdict
 
 import numpy as np
 import pytest
@@ -191,16 +193,17 @@ def test_strictest_feasible_setting_is_chosen_when_a_feasible_region_exists():
     assert c.front == []
 
 
-def test_strictest_means_highest_tau_keep_then_tau_high_then_gap():
-    """With limit 1 every tau_keep up to the gold's p delivers the same row, so many settings
-    tie on all five numbers: the strictest wins, in the documented order."""
+def test_a_gap_rule_that_silences_no_tune_query_is_left_off():
+    """ADR 0039. With limit 1 every tau_keep up to the gold's p delivers the same row, so many settings
+    tie on all five numbers: the highest tau_keep wins, but not a gap rule that changed no answer. It
+    could only hide two equally good rows later."""
     pools = [_pool(True, [("a", 0.9, 1), ("b", 0.5, 0), ("c", 0.2, 0)]) for _ in range(10)]
     pools += [_pool(False, [("x", 0.05, 0)])]
     targets = calibrate.p2_targets()
     c = calibrate.choose_thresholds(pools, a=1.0, b=0.0, limit=1, targets=targets)
     assert c.feasible and c.tau_keep == pytest.approx(0.9)
-    assert (c.tau_keep, c.tau_high, c.gap) == _strictest_feasible(pools, 1.0, 0.0, 1, targets)
-    assert c.tau_high > 0.9 and 0.05 < c.gap < 0.4  # the gap rule on, as wide as FAR allows
+    assert (c.tau_high, c.gap) == (c.tau_keep, 0.0)
+    assert not Gate(1.0, 0.0, c.tau_keep, c.tau_high, c.gap).abstains(0.95, 0.95)
 
 
 def test_host_shaped_tune_set_no_longer_pins_tau_keep_to_the_third_weakest_gold():
@@ -539,3 +542,27 @@ def test_pool_recall_counts_answerables_with_a_gold_chunk_in_the_first_size_item
     assert (cut["hits"], cut["recall"]) == (1, pytest.approx(1 / 3))
     assert 0.0 <= cut["ci95"][0] < cut["recall"] < cut["ci95"][1] <= 1.0
     assert calibrate.pool_recall([], size=3)["recall"] is None
+
+
+def test_gate_files_and_records_written_before_the_read_model_was_removed_still_load(tmp_path):
+    old = {**asdict(_gate()), "read_model": None}
+    assert Gate.from_dict(old) == _gate()
+    with pytest.raises(TypeError):
+        Gate.from_dict({**old, "tau_kep": 0.1})  # any other unknown field is still refused
+    f = tmp_path / "r.jsonl"
+    item = {
+        "key": "c1",
+        "z": 1.5,
+        "rel": 1,
+        "cos": 0.7,
+        "mcos": None,
+        "mz": 0.1,
+        "pcos": 0.2,
+        "pov": 1.0,
+    }
+    f.write_text(json.dumps({"fp_all": "f"}) + "\n"
+                 + json.dumps({"qid": "q", "answerable": True, "items": [item]}) + "\n")  # fmt: skip
+    assert calibrate.read_records(f) == (
+        "f",
+        [calibrate.QueryPool("q", True, [calibrate.PoolItem("c1", 1.5, 1)])],
+    )

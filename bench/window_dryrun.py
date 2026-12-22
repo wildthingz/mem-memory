@@ -63,7 +63,7 @@ def flags(q: Query, slack: float) -> list[bool]:
 def deliver(q: Query, gate: Gate, *, delta: float, flags: Sequence[bool]) -> list[str]:
     """The keys recall would deliver, in order, with `delta` added to the in-window z."""
     defaults = config.default_config().retrieval
-    ps = [gate.platt(z + (delta if f else 0.0)) for z, f in zip(q.zs, flags, strict=True)]
+    ps = [gate.p(z + (delta if f else 0.0)) for z, f in zip(q.zs, flags, strict=True)]
     line = lambda i: f"{q.lines[i]} · {_p_text(ps[i])}"
     if aggcue.is_aggregation(q.question):
         lm = gate.lister
@@ -119,9 +119,7 @@ def compare(q: Query, gate: Gate, *, delta: float, slack: float) -> dict[str, An
     f = [window.inside(d, ws) for d in q.days]
     base = deliver(q, gate, delta=0.0, flags=[False] * len(q.keys))
     new = deliver(q, gate, delta=delta, flags=f) if ws else base
-    ps = {
-        k: gate.platt(z + (delta if fl else 0.0)) for k, z, fl in zip(q.keys, q.zs, f, strict=True)
-    }
+    ps = {k: gate.p(z + (delta if fl else 0.0)) for k, z, fl in zip(q.keys, q.zs, f, strict=True)}
     lines = dict(zip(q.keys, q.lines, strict=True))
     admitted = [k for k in new if k not in base and k not in q.gold]
     gold_base, gold_new = q.gold & set(base), q.gold & set(new)

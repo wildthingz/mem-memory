@@ -9,8 +9,8 @@ machines never write to separate copies (two writers would corrupt the database,
 files is not supported).
 
 > **Status.** The server side below (tokens, HTTPS through `tailscale serve`, rate limit, audit log)
-> was exercised on one machine. Connecting a second machine has not been run end to end yet; treat
-> that part as untested.
+> was exercised on one machine. Connecting a second machine was run with a container as that machine and an
+> HTTPS proxy in place of `tailscale serve` ([two-machines.md](two-machines.md)), not between two real computers.
 
 ## What protects the endpoint
 
@@ -26,16 +26,17 @@ files is not supported).
 ## Set up the serving machine
 
 1. In the Tailscale admin console (DNS page), turn on MagicDNS and HTTPS Certificates.
-2. One token per client. The label is what the audit log shows. The token is printed once:
+2. One token per client. The label is what the audit log shows. The token is printed once. It opens every store,
+   `personal` included, unless you limit it with `--store`:
 
    ```bash
-   uv run --extra models mem token add laptop
+   uv run --extra models mem token add laptop --store work
    uv run --extra models mem token list          # labels only, never the tokens
-   uv run --extra models mem token revoke laptop # takes effect on the next request, no restart
+   uv run --extra models mem token revoke laptop # takes effect on the next request, also for a connector it approved
    ```
 
-3. Add `--tls --token-file %h/.config/mem/tokens` to the `ExecStart` of
-   `~/.config/systemd/user/mem.service` (the token file is the one `mem install` created), then:
+3. Add `--tls` to the `ExecStart` of `~/.config/systemd/user/mem.service` (`--token-file` is there already).
+   `mem setup` and `mem install` keep the flag when they run again. Then:
 
    ```bash
    systemctl --user daemon-reload && systemctl --user restart mem
@@ -45,8 +46,7 @@ files is not supported).
    ```
 
 `--tls` needs `--token-file` and a MagicDNS name; the server refuses to start with a message saying
-which is missing. If `tailscale` is not installed or down, `mem serve` says so and keeps serving
-loopback.
+which is missing, also when `tailscale` is not installed or down.
 
 ## Connect a client
 
@@ -81,7 +81,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://$TS/work/mcp -H 'Content-Type: 
 ```
 
 A 421 means the Host name differs from the MagicDNS name: add `--allow-host <name>` to `ExecStart`.
-A plain `curl` GET without these headers answers 400; that is not the check.
+A plain `curl` GET is not the check: it answers 401 without a token and 400 with one.
 
 ## Optional: a claude.ai connector
 
@@ -92,5 +92,6 @@ after you approve on mem's consent page by pasting one of your mem tokens. It is
 
 ## Roll back
 
-Remove `--tls --token-file ...` from the unit (or keep the token file and drop only `--tls`), run
+Remove `--tls` from the unit and leave `--token-file` (without it every program on this machine can read the
+stores), run
 `systemctl --user daemon-reload && systemctl --user restart mem`, and `tailscale serve --https=443 off`.

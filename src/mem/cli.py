@@ -26,8 +26,10 @@ from mem import release as release_mod
 from mem import render as render_mod
 from mem import review as review_mod
 from mem import serve as serve_mod
-from mem.common import MemError, fmt_ts, local_tz
-from mem.gate import Gate, gate_json, write_gate
+from mem import shipped as shipped_mod
+from mem.common import MemError, fmt_ts, local_tz, read_only_uri
+from mem.gate import Gate, config_problems, gate_json, write_gate
+from mem.listmode import NO_LIST_MODEL
 from mem.store import init_store
 from mem.testing import Embedder, HashEmbedder, OverlapReranker, Reranker
 
@@ -175,6 +177,13 @@ def import_(
     port: Annotated[
         int, typer.Option(help="The local mem serve whose embedder embeds new chunks (D5).")
     ] = serve_mod.DEFAULT_PORT,
+    allow_deletes: Annotated[
+        bool,
+        typer.Option(
+            "--allow-deletes",
+            help="Go on when more than half of a store's imported notes are gone from the vault.",
+        ),
+    ] = False,
     config: ConfigOpt = None,
     embedder: StubOpt = "st",
 ) -> None:
@@ -203,7 +212,8 @@ def import_(
             opened[name] = Store.open(path, emb, scope=name, fp=cfg.fp_embed(),
                                       tz=tz or local_tz(), retrieval=cfg.retrieval,
                                       ingest=cfg.ingest)  # fmt: skip
-        report = run_import(vault, opened, routes=cfg.vault_routes, render_dir=render_dir)
+        report = run_import(vault, opened, routes=cfg.vault_routes, render_dir=render_dir,
+                            allow_deletes=allow_deletes)  # fmt: skip
     except (MemError, sqlite3.Error, OSError) as err:
         _fail([str(err)], "The import stopped; re-running it resumes (every file is atomic).")
     finally:
@@ -465,7 +475,7 @@ def _access(
 
 def _setup_command(
     allow_cpu: bool, dry_run: bool, uninstall: bool, purge: bool, mcp: bool,
-    host_label: str | None, port: int, yes: bool, remote: str | None, code: str | None,
+    host_label: str | None, port: int | None, yes: bool, remote: str | None, code: str | None,
 ) -> None:  # fmt: skip
     from mem import install as install_mod
     from mem import setup_cmd
@@ -476,14 +486,14 @@ def _setup_command(
     if code and not remote:
         raise typer.BadParameter("--code is the other machine's code: add --remote <host>",
                                  param_hint="--code")  # fmt: skip
-    label = host_label or install_mod.default_label(socket.gethostname())
+    paths = install_mod.Paths.here()
+    port, label = install_mod.port_and_label(paths, port, host_label)
     if not serve_mod.HOST_LABEL.fullmatch(label):
         raise typer.BadParameter("1-64 characters of A-Z a-z 0-9 . _ -", param_hint="--host-label")
     opts = setup_cmd.SetupOptions(host_label=label, allow_cpu=allow_cpu, dry_run=dry_run,
                                   uninstall=uninstall, purge=purge, mcp=mcp, port=port, yes=yes,
                                   remote=remote, code=code)  # fmt: skip
-    status = setup_cmd.main(opts, install_mod.SystemRunner(), install_mod.Paths.here(),
-                            echo=typer.echo)  # fmt: skip
+    status = setup_cmd.main(opts, install_mod.SystemRunner(), paths, echo=typer.echo)
     if status:
         raise typer.Exit(status)
 
@@ -516,11 +526,18 @@ def setup(
         ),
     ] = True,
     host_label: Annotated[
-        str | None, typer.Option(help="This machine's X-Mem-Host label. Default: the hostname.")
+        str | None,
+        typer.Option(
+            help="This machine's X-Mem-Host label. Default: the installed service's, else the hostname."
+        ),
     ] = None,
-    port: Annotated[int, typer.Option(help="The port mem serve listens on.")] = (
-        serve_mod.DEFAULT_PORT
-    ),
+    port: Annotated[
+        int | None,
+        typer.Option(
+            help="The port mem serve listens on. Default: the installed service's, else "
+            f"{serve_mod.DEFAULT_PORT}."
+        ),
+    ] = None,
     yes: Annotated[
         bool, typer.Option("--yes", "-y", help="Do not ask: run the whole plan.")
     ] = False,
@@ -552,7 +569,7 @@ def install(
     purge: Annotated[bool, typer.Option("--purge")] = False,
     mcp: Annotated[bool, typer.Option("--mcp/--no-mcp")] = True,
     host_label: Annotated[str | None, typer.Option()] = None,
-    port: Annotated[int, typer.Option()] = serve_mod.DEFAULT_PORT,
+    port: Annotated[int | None, typer.Option()] = None,
     hooks: Annotated[
         bool,
         typer.Option(
@@ -579,7 +596,7 @@ def install(
             allow_cpu, dry_run, uninstall, purge, mcp, host_label, port, True, None, None
         )
         return
-    if allow_cpu or purge or not mcp or host_label is not None or port != serve_mod.DEFAULT_PORT:
+    if allow_cpu or purge or not mcp or host_label is not None or port is not None:
         raise typer.BadParameter("--hooks takes only --uninstall, --dry-run and --settings",
                                  param_hint="--hooks")  # fmt: skip
     settings = settings or hook_mod.DEFAULT_SETTINGS
@@ -637,11 +654,18 @@ def mcp_config(
         str | None, typer.Option(help="http (default) or stdio; Claude Desktop reads only stdio.")
     ] = None,
     host_label: Annotated[
-        str | None, typer.Option(help="X-Mem-Host for this machine. Default: the hostname.")
+        str | None,
+        typer.Option(
+            help="X-Mem-Host for this machine. Default: the installed service's, else the hostname."
+        ),
     ] = None,
-    port: Annotated[int, typer.Option(help="The port mem serve listens on.")] = (
-        serve_mod.DEFAULT_PORT
-    ),
+    port: Annotated[
+        int | None,
+        typer.Option(
+            help="The port mem serve listens on. Default: the installed service's, else "
+            f"{serve_mod.DEFAULT_PORT}."
+        ),
+    ] = None,
     home: Annotated[Path | None, typer.Option(help="Whose HOME to write under.")] = None,
 ) -> None:
     """Show or write the MCP servers' entry for a harness. Writing merges into its config file,
@@ -654,7 +678,7 @@ def mcp_config(
     try:
         h = hx.get(harness)
         paths = install_mod.Paths.for_home(home, os.environ)
-        label = host_label or install_mod.default_label(socket.gethostname())
+        port, label = install_mod.port_and_label(paths, port, host_label)
         if not serve_mod.HOST_LABEL.fullmatch(label):
             raise typer.BadParameter(
                 "1-64 characters of A-Z a-z 0-9 . _ -", param_hint="--host-label"
@@ -800,21 +824,6 @@ def calibrate(
             help="Floors targets: p2 (B-R1/B-R2, LME) or b-r3 (PG-v1 tune, P4 B-R3 rows)."
         ),
     ] = "p2",
-    objective: Annotated[
-        str,
-        typer.Option(
-            help="floors: Platt + the P2 floors rule (LME). p3: the cosine read model and the"
-            " thresholds that target B-R2 (ii), B-R5 and B-R2 (i) FAR on SYN dev (needs records"
-            " with cosines; architecture-v2 §3.3)."
-        ),
-    ] = "floors",
-    require_masked: Annotated[
-        bool,
-        typer.Option(
-            help="p3: refuse unless every pool item carries mcos/mz and pcos/pov (the masked,"
-            " margin and relation-phrase feature sets are then always in the grid)."
-        ),
-    ] = False,
     config: ConfigOpt = None,
     embedder: StubOpt = "st",
 ) -> None:
@@ -828,12 +837,12 @@ def calibrate(
     cfg = _config(config, embedder)
     if targets not in ("p2", "b-r3"):
         raise typer.BadParameter("--targets is p2 or b-r3")
-    if objective not in ("floors", "p3"):
-        raise typer.BadParameter("--objective is floors or p3")
-    if objective == "p3" and targets != "p2":
-        raise typer.BadParameter("--objective p3 has its own targets (the P3 gate rows)")
     if (records is None) == (labels is None) or (labels is None) != (lme_file is None):
         raise typer.BadParameter("pass --records, or --labels with --lme")
+    if store and cfg.list_mode:  # the gate fitted here has no list_model: serve would refuse it
+        _fail([NO_LIST_MODEL], "No gate was written. Fit it with --out instead of --store"
+              f"{shipped_mod.list_step(cfg)}, then `mem switch --gate`. A default config needs none "
+              "of this: it serves on the shipped gate.")  # fmt: skip
     if records is not None:
         fp_all, pools = calibrate_mod.read_records(records)
         if fp_all != cfg.fp_all():
@@ -851,29 +860,13 @@ def calibrate(
              for n, p in stores.items() if p.exists() and not _embed_matches(p, cfg)]  # fmt: skip
     if wrong:
         _fail(wrong, "No gate was written.")
-    p3_report: dict | None = None
     try:
-        if objective == "p3":
-            from mem import readfit
-
-            gate, p3_report = readfit.fit_p3_gate(
-                pools, fit_id=fit_id, fingerprint_hash=cfg.fp_all(),
-                limit=cfg.retrieval["limit"], fitted_at=fmt_ts(datetime.now(UTC)),
-                require_masked=require_masked)  # fmt: skip
-        else:
-            gate = calibrate_mod.fit_gate(pools, fit_id=fit_id, fingerprint_hash=cfg.fp_all(),
+        gate = calibrate_mod.fit_gate(pools, fit_id=fit_id, fingerprint_hash=cfg.fp_all(),
                                       limit=cfg.retrieval["limit"],
                                       fitted_at=fmt_ts(datetime.now(UTC)),
                                       targets=calibrate_mod.b_r3_targets() if targets == "b-r3"
                                       else None)  # fmt: skip
     except ValueError as err:
-        if (unmet := getattr(err, "report", None)) is not None:  # readfit.GuardUnmet: the record
-            from mem import readfit
-
-            if report:
-                report.write_text(json.dumps(unmet, indent=1, sort_keys=True, default=str) + "\n",
-                                  encoding="utf-8")  # fmt: skip
-            typer.echo(readfit.format_report(unmet))
         _fail([str(err)], "No gate was written.")
     for name, path in stores.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -882,15 +875,6 @@ def calibrate(
         conn.close()
     if out:
         out.write_text(gate_json(gate) + "\n", encoding="utf-8")
-    if p3_report is not None:
-        from mem import readfit
-
-        if report:
-            report.write_text(json.dumps(p3_report, indent=1, sort_keys=True, default=str) + "\n",
-                              encoding="utf-8")  # fmt: skip
-        typer.echo(readfit.format_report(p3_report))
-        typer.echo(gate_json(gate))
-        return
     tune = calibrate_mod.tune_report(pools, gate, limit=cfg.retrieval["limit"],
                                      targets=calibrate_mod.b_r3_targets() if targets == "b-r3"
                                      else None)  # fmt: skip
@@ -929,7 +913,7 @@ def _score_labels(
 
 
 def _embed_matches(path: Path, cfg: config_mod.Config) -> bool:
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    conn = sqlite3.connect(read_only_uri(path), uri=True)
     try:
         row = conn.execute("SELECT value FROM meta WHERE key = 'fingerprint'").fetchone()
     finally:
@@ -1002,18 +986,34 @@ def _reembed_stores(
 
 @app.command()
 def switch(
-    gate: Annotated[Path, typer.Option("--gate", help="Gate JSON from mem calibrate --out.")],
     store: Annotated[list[str], typer.Option("--store", help="name=path of a store to switch.")],
+    gate: Annotated[
+        Path | None,
+        typer.Option(
+            "--gate",
+            help="Gate JSON from mem calibrate --out. Default: drop the store's own gate and serve "
+            "on the one shipped with mem, if that was fitted for this config.",
+        ),
+    ] = None,
     config: ConfigOpt = None,
     embedder: StubOpt = "st",
 ) -> None:
     """Point stores at the config's vectors and gate in one transaction (after mem reembed)."""
     cfg = _config(config, embedder)
     try:
-        g = Gate(**json.loads(gate.read_text(encoding="utf-8")))
-        for name, path in serve_mod.parse_stores(store).items():
-            reembed_mod.switch(path, cfg, g)
-            typer.echo(f"{name}: switched to {cfg.vec_table()} and gate {g.fit_id}")
+        g = Gate.from_dict(json.loads(gate.read_text(encoding="utf-8"))) if gate else None
+        if g is None and shipped_mod.gate_for(cfg) is None:
+            raise ValueError("the shipped gate was not fitted for this config: pass --gate")
+        if g is not None and (why := config_problems(g, cfg)):
+            raise ValueError(f"{gate}: {'; '.join(why)}")
+        stores = serve_mod.parse_stores(store)
+        if missing := [f"{n} ({p}): no store" for n, p in stores.items() if not p.exists()]:
+            raise ValueError("; ".join(missing))
+        with serve_mod.store_locks(stores.values(), exclusive=True):  # serve writes the old table
+            for name, path in stores.items():
+                reembed_mod.switch(path, cfg, g)
+                typer.echo(f"{name}: switched to {cfg.vec_table()} and "
+                           f"{f'gate {g.fit_id}' if g else 'the shipped gate'}")  # fmt: skip
     except (OSError, ValueError, TypeError) as err:
         _fail([str(err)], "Nothing was switched for the store above.")
 
@@ -1123,7 +1123,7 @@ def quarantine(
 def _open_ro(path: Path) -> sqlite3.Connection:
     if not path.exists():
         _fail([f"no store at {path}"], "Nothing was read.")
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    return sqlite3.connect(read_only_uri(path), uri=True)
 
 
 KeyFileOpt = Annotated[

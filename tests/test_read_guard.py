@@ -290,7 +290,8 @@ def test_bench_gate_p3_refuses_a_gate_file_without_theta_read(tmp_path):
         gate = replace(stub_gate(load_config(config_path, "hash")), read_guard=None)
         g.write_text(json.dumps(asdict(gate)))
         args = ["gate", "P3", "--embedder", "hash", "--gate", str(g), "--syn-size", "S",
-                "--syn-seeds", "1", "--only", "B-W6"]  # fmt: skip
+                "--syn-seeds", "1", "--only", "B-W6",
+                "--results-dir", str(tmp_path / "results")]  # fmt: skip
         return CliRunner().invoke(
             app, [*args, *(["--config", str(config_path)] if config_path else [])]
         )

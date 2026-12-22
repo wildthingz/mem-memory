@@ -1,33 +1,30 @@
-"""The public paths hold nothing personal (MEM2-137). The denylist is stored encoded so this file
-does not match itself."""
+"""The public paths hold nothing personal (MEM2-137). The personal words are listed in a file that does
+not ship (`release.DENYLIST`; `mem release export` refuses to run without it): in the public copy only
+the home-path check is left."""
 
-import base64
+import os
 from pathlib import Path
 
-from mem.release import EXCLUDED, PUBLIC_PATHS, public_files
+import pytest
+
+from mem.release import DENYLIST, EXCLUDED, PUBLIC_PATHS, public_files, read_denylist
 
 ROOT = Path(__file__).parents[1]
 
-_DENY = [  # base64, matched case-insensitively
-    "enpwcml2YXRld29yZDE=", "enpwcml2YXRld29yZDI=", "enpwcml2YXRld29yZDM=", "L2hvbWUv",
-    "enpwcml2YXRld29yZDQ=", "enpwcml2YXRld29yZDU=",
-    "enpwcml2YXRld29yZDY=", "enpwcml2YXRld29yZDc=",
-]  # fmt: skip
-_FONTS_DIR = base64.b64decode("YnVpbGQvZm9udHM=").lower()  # the private report build's fonts
-DENY = [base64.b64decode(w).lower() for w in _DENY]
+_LIST = Path(os.environ.get("MEM_DENYLIST") or ROOT / DENYLIST)
+DENY = [b"/ho" + b"me/", *(read_denylist(_LIST) if _LIST.exists() else [])]  # split: no self-match
 
 
 def _scan(rel: Path, data: bytes) -> list[str]:
     """Denied words in the file's path (a folder or file named after someone ships too) and in
     each line of its content. The one allowed hit: the copyright line of the root LICENSE."""
-    words = (*DENY, _FONTS_DIR)
     path = rel.as_posix().lower().encode()
-    hits = [f"{rel}: path: {w.decode()}" for w in words if w in path]
+    hits = [f"{rel}: path: {w.decode()}" for w in DENY if w in path]
     for n, line in enumerate(data.splitlines(), 1):
         low = line.lower()
         if rel == Path("LICENSE") and low.startswith(b"copyright"):
             continue
-        hits += [f"{rel}:{n}: {w.decode()}" for w in words if w in low]
+        hits += [f"{rel}:{n}: {w.decode()}" for w in DENY if w in low]
     return hits
 
 
@@ -36,13 +33,18 @@ def test_public_paths_hold_nothing_personal():
     assert not hits, "personal content in public paths:\n" + "\n".join(hits)
 
 
-def test_scan_flags_each_denied_word_and_the_fonts_dir():
-    for word in (*DENY, _FONTS_DIR):
+@pytest.fixture
+def name(monkeypatch):
+    monkeypatch.setitem(globals(), "DENY", [*DENY, b"zorblatt"])
+    return "zorblatt"
+
+
+def test_scan_flags_each_denied_word(name):
+    for word in DENY:
         assert _scan(Path("src/x.py"), b"# see " + word.upper() + b" here")
 
 
-def test_scan_exempts_only_the_copyright_line_of_license():
-    name = base64.b64decode(_DENY[1]).decode()
+def test_scan_exempts_only_the_copyright_line_of_license(name):
     assert not _scan(Path("LICENSE"), f"Copyright (c) 2026 {name.title()}".encode())
     assert _scan(Path("LICENSE"), f"Notice: {name}".encode())
     assert _scan(Path("README.md"), f"Copyright (c) 2026 {name}".encode())
@@ -51,8 +53,7 @@ def test_scan_exempts_only_the_copyright_line_of_license():
     )
 
 
-def test_scan_flags_a_denied_word_in_the_path():
-    name = base64.b64decode(_DENY[1]).decode()
+def test_scan_flags_a_denied_word_in_the_path(name):
     assert _scan(Path(f"docs/{name}-notes.md"), b"nothing personal\n") == [
         f"docs/{name}-notes.md: path: {name}"
     ]

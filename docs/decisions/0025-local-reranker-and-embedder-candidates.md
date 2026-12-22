@@ -21,8 +21,8 @@
    | `qwen3-embedding-0.6b` | Qwen/Qwen3-Embedding-0.6B | `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3` | Apache-2.0 | 0.60 B | fp32 |
 
    Not entries, and refused by name: Qwen3-Reranker-0.6B, any Gemma-licensed reranker. (EmbeddingGemma, the
-   default embedder, is Gemma-licensed; it is the existing choice, not a candidate.) There is no `THIRD_PARTY.md`
-   on this branch, so no entry was added there; the table above is the licence record.
+   default embedder, is Gemma-licensed; it is the existing choice, not a candidate.) The licences of the
+   models in use are in `THIRD_PARTY.md`.
 3. **Local and in-process.** All three load through sentence-transformers inside the one `mem serve` process (D5);
    no vLLM and no new server. (`mem serve --http` already exposes `/models` on 127.0.0.1 to local tools; nothing
    changes there.) If the 4B reranker cannot meet latency in-process, the runbook reports it and **stops to ask**;

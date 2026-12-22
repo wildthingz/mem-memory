@@ -1,8 +1,8 @@
 # LongMemEval datasets, manifest and negatives (benchmarks-v2 §1, B-R1, B-R2 (i), B-C)
 
-Everything here is reproducible from the official files with `uv run bench …`; the checked-in
-files are `lme_split.tsv` (frozen manifest), `lme_negatives.tsv`, `lme_negatives_audit.tsv`,
-`checksums.sha256` (written by the first `bench fetch`). Tests use the tiny slices in
+Everything here is reproducible from the official files with `uv run bench …`; `bench build-lme`
+and the first `bench fetch` write `lme_split.tsv` (frozen manifest), `lme_negatives.tsv`,
+`lme_negatives_audit.tsv` and `checksums.sha256` here (the public copy may ship without them). Tests use the tiny slices in
 `bench/fixtures/lme/` (regenerate with `uv run python -m bench.fixtures.lme.make_fixture`).
 
 ## Definitions chosen where benchmarks-v2 leaves room (decision record)
@@ -41,5 +41,5 @@ files are `lme_split.tsv` (frozen manifest), `lme_negatives.tsv`, `lme_negatives
 282 / 321 / 96 / 841 / 446). **Licence: CC BY-NC 4.0** (the repo's `LICENSE.txt`; GitHub shows "other"):
 non-commercial use only, attribution to Maharana et al. (ACL 2024, arXiv 2402.17753). The file is
 downloaded, never checked in; the checked-in fixture `bench/fixtures/locomo/locomo_mini.json` is
-hand-written, LoCoMo-shaped, and contains no LoCoMo text. There is no `THIRD_PARTY.md` on this branch to
-add it to. Round mapping, scoring and judge: `bench/locomo.py` docstring, runbook p3-gate.md Round 9.
+hand-written, LoCoMo-shaped, and contains no LoCoMo text. Licence terms:
+`THIRD_PARTY.md`. Round mapping, scoring and judge: `bench/locomo.py` docstring, runbook p3-gate.md Round 9.

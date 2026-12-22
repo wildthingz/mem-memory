@@ -80,3 +80,32 @@ def test_calibration_scoring_uses_the_same_day_rule(make_store):
     texts = {store.conn.execute("SELECT text FROM chunks WHERE id = ?",
                                 (int(i.key[1:]),)).fetchone()[0] for i in pool}  # fmt: skip
     assert any("Paris" in t for t in texts) and not any("Rome" in t for t in texts)
+
+
+def test_since_and_until_take_in_their_own_local_day(make_store):
+    """Imported notes keep a full timestamp in `nodes.date`, so a text compare lost the last day."""
+    store = make_store(tz="America/Vancouver")
+    # 1 June local = [06-01T07:00Z, 06-02T07:00Z)
+    evening = _remember(store, "Ana Silva ran the Paris marathon.", as_of="2026-06-02T03:00:00Z")
+    store.conn.execute("UPDATE nodes SET date = valid_from WHERE id = ?", (int(evening[1:]),))
+    q = {"query": "Ana Silva Paris marathon"}
+    for kw in ({"since": "2026-06-01"}, {"until": "2026-06-01"}):
+        assert evening in _ids(store.recall(**q, **kw)), kw
+    for kw in ({"since": "2026-06-02"}, {"until": "2026-05-31"}):
+        assert evening not in _ids(store.recall(**q, **kw)), kw
+    row = store.recall(**q).structured["rows"][0]
+    assert row["date"] == "2026-06-01"
+
+
+def test_a_timestamp_without_a_zone_is_read_in_the_stores_zone():
+    assert normalize_as_of("2026-11-01T08:00:00", "Europe/Amsterdam") == "2026-11-01T07:00:00Z"
+
+
+def test_since_and_until_take_in_the_first_and_the_last_second_of_the_day(make_store):
+    store = make_store(tz="America/Vancouver")
+    first = _remember(store, "Ana Silva ran the Paris marathon.", as_of="2026-06-01")
+    last = _remember(store, "Ana Silva won the Paris marathon.", as_of="2026-06-02T06:59:59Z")
+    rows = _ids(
+        store.recall(query="Ana Silva Paris marathon", since="2026-06-01", until="2026-06-01")
+    )
+    assert {first, last} <= set(rows)

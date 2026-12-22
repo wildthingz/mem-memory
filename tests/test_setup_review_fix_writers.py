@@ -1,5 +1,5 @@
 """MEM2-243: the MEM2-237 review findings I1, I3, I5 and M4 (the harness config writers and their
-backups), from the proofs on bosmang-proof/mem/setup-review @ 671d426, plus the tests of the fix."""
+backups), from the proofs on setup-review @ 671d426, plus the tests of the fix."""
 
 from __future__ import annotations
 

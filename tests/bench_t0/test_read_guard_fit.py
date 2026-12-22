@@ -1,5 +1,5 @@
 """The θ_read fit (`bench syn-fit-read-guard`, ADR 0018): the rule, the nested CV, the CLI on the
-stub models, `gate-add-read-guard`, and `mem calibrate --objective p3` on SYN v3 records."""
+stub models, `gate-add-read-guard`."""
 
 import json
 from dataclasses import asdict
@@ -252,28 +252,3 @@ def test_p3_backend_refuses_a_gate_without_read_guard_unless_the_switch_is_off(t
         server.close()
     finally:
         off.close()
-
-
-def test_calibrate_p3_objective_accepts_syn_v3_records_with_the_validity_fields(tmp_path):
-    """MEM2-159 (3): the SYN v3 export (candidate validity on the conflict rows, MEM2-156) merged
-    with the read pools still fits the P3 read gate; the conflict records carry the fields."""
-    pools, conf = tmp_path / "pools.jsonl", tmp_path / "conf.jsonl"
-    r = CliRunner().invoke(app, ["syn-score-dev", "--out", str(pools), "--conflicts-out",
-                                 str(conf), "--seeds", "1,2,3", "--size", "S", "--embedder",
-                                 "hash"])  # fmt: skip
-    assert r.exit_code == 0, r.output
-    recs = [json.loads(ln) for ln in conf.read_text().splitlines()]
-    assert all("valid_from" in c and "valid_to" in c for x in recs for c in x["candidates"])
-    merged = tmp_path / "merged.jsonl"
-    r = CliRunner().invoke(app, ["merge-records", str(pools), "--out", str(merged)])
-    assert r.exit_code == 0, r.output
-    from mem.cli import app as mem_app
-
-    out = tmp_path / "gate.json"
-    r = CliRunner().invoke(mem_app, ["calibrate", "--records", str(merged), "--embedder", "hash",
-                                     "--objective", "p3", "--out", str(out), "--fit-id", "v3"])  # fmt: skip
-    assert r.exit_code == 0, r.output
-    gate = json.loads(out.read_text())
-    assert gate["read_model"]["fingerprint"] and gate["fit_id"] == "v3"
-    assert gate.get("read_guard") is None  # added later by gate-add-read-guard, never by default
-    assert "nested" in r.output

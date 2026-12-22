@@ -22,7 +22,15 @@ vault:
     projects/client-x: work
 ```
 
-A note outside every route is skipped with `not imported, folder has no route`.
+A note outside every route is skipped with `not imported, folder has no route`. A note routed to another store
+than `personal` or `work` needs that store named: `--store research=<path>`, together with the others.
+
+Import one vault per store, always from the same root: a note that is gone from the folder you name is deleted
+from recall. When more than half of a store's notes are gone (another vault, a subfolder, a disk that is not
+mounted) the import stops; `--allow-deletes` says you mean it.
+
+Notes are not scanned for secrets, unlike what `remember` saves: a password in a routed note becomes
+searchable. Keep such notes outside the routed folders.
 
 It prints one line, `added N  changed N  renamed N  deleted N  restored N  unchanged N`. Then:
 

@@ -95,6 +95,10 @@ def search_exhaustive(table: _Table, targets: Sequence[Target]) -> Choice:
     def finish(tau_keep: float, highs: np.ndarray, h: int, j: int, m: dict[str, np.ndarray],
                feasible: bool, rule: str) -> Choice:  # fmt: skip
         tau_high, gap = (tau_keep, 0.0) if h == 0 or j == 0 else (float(highs[h]), float(gaps[j]))
+        # ADR 0039: off unless some query that clears τ_keep is silenced by the rule
+        if not any(tau_keep <= p1 < tau_high and d < gap
+                   for p1, d, has in zip(table.p1, table.d, table.has, strict=True) if has):  # fmt: skip
+            tau_high, gap = tau_keep, 0.0
         tgt = {t.gate_metric: {"op": t.op, "threshold": t.threshold,
                                "best": round(best[t.gate_metric], 6),
                                "met": t.met(best[t.gate_metric]),

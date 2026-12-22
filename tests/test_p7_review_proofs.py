@@ -108,8 +108,10 @@ def test_oauth_access_token_expires(tmp_path):
     """`OwnerOAuth.verify` / `load_access_token` check `expires_at`. Dropping that check left
     test_p7_auth.py green: an access token would open the MCP routes for ever."""
     now = [1_000_000.0]
-    c, oauth, home = _oauth_client(tmp_path, clock=lambda: now[0])
-    token = oauth._issue("cid", [], None, home).access_token  # as exchange_authorization_code does
+    c, oauth, _ = _oauth_client(tmp_path, clock=lambda: now[0])
+    token = oauth._issue(
+        "cid", [], None, "home"
+    ).access_token  # as exchange_authorization_code does
     headers = {"Accept": "application/json, text/event-stream", "Authorization": f"Bearer {token}"}
     body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2025-06-18", "capabilities": {},

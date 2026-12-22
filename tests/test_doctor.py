@@ -289,16 +289,22 @@ def test_doctor_device_fails_on_device_cpu(monkeypatch):
     assert doctor.check_device("cpu").status == "fail"
 
 
-def test_doctor_device_fails_under_4_gib_free(monkeypatch):
-    _fake_torch(monkeypatch, free_gib=3.9)
+def test_doctor_device_fails_under_6_gib_free(monkeypatch):
+    _fake_torch(monkeypatch, free_gib=5.9)
     c = doctor.check_device("cuda")
     assert c.status == "fail" and "free VRAM" in c.detail
 
 
 def test_doctor_device_passes_on_cuda_with_vram(monkeypatch):
-    _fake_torch(monkeypatch, free_gib=4.5)
+    _fake_torch(monkeypatch, free_gib=6.5)
     assert doctor.check_device("cuda").status == "ok"
     assert doctor.check_device("auto").status == "ok"
+
+
+def test_doctor_device_does_not_count_the_running_servers_own_models(monkeypatch):
+    _fake_torch(monkeypatch, free_gib=1.0)
+    monkeypatch.setattr(doctor, "serve_listening", lambda port: True)
+    assert doctor.check_device("cuda").status == "ok"
 
 
 def test_doctor_cli_exits_nonzero_on_cpu(tmp_path, monkeypatch):

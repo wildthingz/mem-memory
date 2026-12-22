@@ -1,7 +1,7 @@
 """Vault worlds for the P4 T0 tests.
 
 `MINI` is a cut of the frozen mini-vault of the fixture task (tests/fixtures/minivault on
-bosmang/p4-fixture; notes copied verbatim) plus the files the importer skips; `make_mini` writes it.
+p4-fixture; notes copied verbatim) plus the files the importer skips; `make_mini` writes it.
 `make_world` generates a vault big enough for the PG quotas: notes with unique vocabulary (so the
 stub embedder and BM25 find them), wikilinks between neighbours (linked pairs), a `projects/client-x`
 folder that the routes send to the work store.

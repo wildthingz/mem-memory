@@ -1,5 +1,5 @@
 # mem as a container on an NVIDIA GPU. Guide: docs/docker.md. From the repository root:
-#   docker compose -f deploy/compose.yaml up -d --build
+#   first the models and a token (docs/docker.md, First start), then docker compose -f deploy/compose.yaml up -d --build
 name: mem
 services:
   mem:

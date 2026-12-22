@@ -21,6 +21,7 @@ from bench.synth import data as syn_data
 from mem import calibrate, shipped
 from mem.common import MemError
 from mem.gate import Gate
+from mem.listfit import question_of
 
 
 def split_of(manifest: Path, lme_file: Path) -> tuple[dict[str, str], str]:
@@ -41,7 +42,7 @@ def _fit_ids(records: Path, gate: Gate, split: dict[str, str]) -> int:
     if fp_all != gate.fingerprint_hash:
         raise MemError(f"{records}: scored with fp_all {fp_all[:8]}, the gate is for "
                        f"{gate.fingerprint_hash[:8]}")  # fmt: skip
-    test = sorted(p.qid for p in pools if split.get(p.qid) == "test")
+    test = sorted(p.qid for p in pools if split.get(question_of(p.qid)) == "test")
     if test:
         raise MemError(
             f"the gate was fitted on LME test questions ({len(test)}: "
@@ -60,7 +61,7 @@ def package(
     gate_file: Path, *, records: Path, lme_file: Path, manifest: Path, dest: Path,
     syn_seeds: list[int], lme_version: str,
 ) -> dict:  # fmt: skip
-    gate = Gate(**json.loads(gate_file.read_text(encoding="utf-8")))
+    gate = Gate.from_dict(json.loads(gate_file.read_text(encoding="utf-8")))
     sha = fetch.verify(lme_file.name, lme_file)
     split, split_source = split_of(manifest, lme_file)
     n = _fit_ids(records, gate, split)

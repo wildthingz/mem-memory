@@ -747,3 +747,72 @@ def test_auth_overhead_on_recall_is_under_50ms(tokens, tmp_path):
         stop_guarded()
     assert guarded - plain < 50, (plain, guarded)
     assert len((tmp_path / "a.jsonl").read_text().splitlines()) >= 60
+
+
+def _exchange(c, code, client_id, verifier):
+    return c.post("/token", data={"grant_type": "authorization_code", "code": code,
+                                  "redirect_uri": CALLBACK, "client_id": client_id,
+                                  "code_verifier": verifier})  # fmt: skip
+
+
+def _refresh(c, token, client_id):
+    return c.post("/token", data={"grant_type": "refresh_token", "client_id": client_id,
+                                  "refresh_token": token})  # fmt: skip
+
+
+def _code(r):
+    return parse_qs(urlsplit(r.headers["location"]).query)["code"][0]
+
+
+def test_revoking_the_approving_token_cuts_its_connector_off(ms, tokens, tmp_path):
+    tf, _, home = tokens
+    c, _ = _oauth_client(ms, tf, tmp_path)
+    with c:
+        r, client_id, verifier = _authorize(c, home)
+        tok = _exchange(c, _code(r), client_id, verifier).json()
+        assert _post(c, tok["access_token"]).status_code == 200
+        tf.revoke("home")
+        assert _post(c, tok["access_token"]).status_code == 401
+        assert _refresh(c, tok["refresh_token"], client_id).status_code == 400
+
+
+def test_an_oauth_code_or_refresh_token_works_once_and_only_for_its_client(ms, tokens, tmp_path):
+    tf, _, home = tokens
+    c, _ = _oauth_client(ms, tf, tmp_path)
+    with c:
+        r, mine, verifier = _authorize(c, home)
+        other = c.post("/register", json={"redirect_uris": [CALLBACK], "client_name": "other",
+                                          "token_endpoint_auth_method": "none"}).json()["client_id"]  # fmt: skip
+        assert _exchange(c, _code(r), other, verifier).status_code == 400
+        tok = _exchange(c, _code(r), mine, verifier)
+        assert tok.status_code == 200, tok.text
+        assert _exchange(c, _code(r), mine, verifier).status_code == 400
+        assert _refresh(c, tok.json()["refresh_token"], other).status_code == 400
+        assert _refresh(c, tok.json()["refresh_token"], mine).status_code == 200
+
+
+def test_the_consent_page_escapes_the_clients_name(ms, tokens, tmp_path):
+    c, _ = _oauth_client(ms, tokens[0], tmp_path)
+    with c:
+        client_id = c.post("/register", json={"redirect_uris": [CALLBACK],
+            "client_name": "<script>x</script>", "token_endpoint_auth_method": "none"}).json()["client_id"]  # fmt: skip
+        r = c.get("/authorize", params={"response_type": "code", "client_id": client_id,
+                  "redirect_uri": CALLBACK, "code_challenge": _pkce()[1],
+                  "code_challenge_method": "S256", "state": "s"}, follow_redirects=False)  # fmt: skip
+        page = c.get(r.headers["location"].removeprefix(ISSUER)).text
+    assert "<script>x" not in page and "&lt;script&gt;x" in page
+
+
+def test_a_host_wildcard_needs_the_dot():
+    assert serve.host_allowed("home.tail1234.ts.net", ["*.ts.net"])
+    assert not serve.host_allowed("evilts.net", ["*.ts.net"])
+
+
+def test_an_expired_refresh_token_is_refused(ms, tokens, tmp_path):
+    c, oauth = _oauth_client(ms, tokens[0], tmp_path)
+    with c:
+        r, client_id, verifier = _authorize(c, tokens[2])
+        tok = _exchange(c, _code(r), client_id, verifier).json()
+        now = oauth._clock()
+        oauth._clock = lambda: now + 10 * 365 * 86400
+        assert _refresh(c, tok["refresh_token"], client_id).status_code == 400

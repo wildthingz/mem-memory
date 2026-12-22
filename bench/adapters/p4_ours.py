@@ -184,13 +184,8 @@ class OursVaultBackend:
         f_ids = [c for c, _ in fused]
         n_pool = int(self.cfg.retrieval["pool"])
         zs = read.rerank(store, q.question, f_ids[:n_pool]) if store.reranker else []
-        ps = []
-        if self.gate and zs:
-            cos = (read.pool_cosines(store, q.question, f_ids[:n_pool])
-                   if store.read_model() is not None else None)  # fmt: skip
-            ps = read.pool_probs(store, q.question, f_ids[:n_pool], zs, cos)
-        key = ps if self.gate and store.read_model() is not None else zs
-        order = sorted(range(len(zs)), key=lambda i: (-key[i], i))
+        ps = [store.gate.p(z) for z in zs] if self.gate else []
+        order = sorted(range(len(zs)), key=lambda i: (-zs[i], i))
         r_ids = [f_ids[i] for i in order] + f_ids[len(zs) :]
         gid = lambda c: self._gid(q.store, c)
         legs: dict[str, list[str]] = {}

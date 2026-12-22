@@ -1,11 +1,9 @@
 """MEM2-140 review proofs for the open-source release (oss-scrub, oss-install, oss-docs).
 
-Each test fails on bosmang/oss-docs @ 4fa0cb2 and states the behaviour the finding asks for.
-Denied words are decoded at run time so this file passes the public-clean scan itself."""
+Each test fails on oss-docs @ 4fa0cb2 and states the behaviour the finding asks for."""
 
 from __future__ import annotations
 
-import base64
 from pathlib import Path
 
 from mem import install as inst
@@ -96,13 +94,15 @@ def test_install_does_not_overwrite_a_unit_it_did_not_write(tmp_path):
     assert code != 0 or "not written by mem install" in out
 
 
-def test_public_clean_scan_covers_the_path_not_only_the_content(tmp_path):
+def test_public_clean_scan_covers_the_path_not_only_the_content(monkeypatch):
     """Finding I2: tests/test_public_clean.py `_scan` looks at file content only, so a file or
     folder *named* with a denied word (docs/<owner>-notes.md, bench/<employer>/x.py) ships
     unnoticed; `mem release export` runs the same test, so it passes too."""
-    from tests.test_public_clean import _DENY, _scan
+    from tests import test_public_clean
+    from tests.test_public_clean import _scan
 
-    owner = base64.b64decode(_DENY[1]).decode()  # the owner's first name
+    owner = "zorblatt"
+    monkeypatch.setattr(test_public_clean, "DENY", [owner.encode()])
     assert _scan(Path(f"docs/{owner}-notes.md"), b"# nothing personal in here\n"), (
         "a denied word in the file path must be a hit"
     )

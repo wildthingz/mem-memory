@@ -1,5 +1,5 @@
 """MEM2-242: the MEM2-237 review's setup findings I2, I4, I6, M3 and M5. The I2, I4 and M3 tests are
-the review's proofs (tests/test_setup_review_proofs.py on bosmang-proof/mem/setup-review @ 671d426),
+the review's proofs (tests/test_setup_review_proofs.py on setup-review @ 671d426),
 copied unchanged; I6 and M5 were code findings and get new tests."""
 
 from __future__ import annotations

@@ -75,3 +75,29 @@ def test_remember_distinct_new_is_optional_and_documented():
     assert "distinct_new" not in schema["required"]
     assert schema["properties"]["distinct_new"]["type"] == "boolean"
     assert "new:" in schema["properties"]["distinct_new"]["description"]
+
+
+def test_every_kind_of_recall_answer_matches_the_declared_output(tmp_path):
+    from jsonschema import Draft202012Validator
+
+    from tests.test_list_fill import _filled, _recall
+
+    check = Draft202012Validator(_tool("recall")["structuredContent"])
+    s = _filled(tmp_path, "a", 8)
+    listed = _recall(s).structured
+    assert listed["list_mode"] and listed["filled"]
+    s.read_cfg = {**s.read_cfg, "list_paging": True}
+    from mem import read
+    from tests.test_list_mode import Q
+
+    paged = read.recall(s, query=Q, budget=220).structured
+    assert "next_page" in paged
+    plain = _recall(s, "Where did I park the car").structured
+    s.close()
+    for answer in (listed, paged, plain):
+        assert [e.message for e in check.iter_errors(answer)] == []
+
+
+def test_an_id_too_long_for_sqlite_is_an_error_line_not_a_crash(store):
+    out = store.get(ids=["m" + "9" * 30])
+    assert "9" * 30 in out.text

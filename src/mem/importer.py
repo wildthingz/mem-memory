@@ -100,30 +100,30 @@ class _Resolver:
     link to a deleted note keeps pointing at it (§2.4 step 5)."""
 
     def __init__(self, files: list[str], ghosts: list[str], self_ref: str | None = None) -> None:
-        self.files, self.ghosts = files, ghosts
+        self.pools = [self._index(files), self._index(ghosts)]
         self.self_ref = self_ref
 
     @staticmethod
-    def _pick(pool: list[str], target: str) -> str | None:
-        t = _fold(target).removesuffix(".md")
-        exact = [p for p in pool if _fold(_noext(p)) == t]
-        suffix = [p for p in pool if _fold(_noext(p)).endswith("/" + t)]
-        hits = exact or suffix
-        return min(hits, key=lambda p: (len(p), p)) if hits else None
+    def _index(pool: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+        """(notes, other files) by path or any tail of it, folded, the notes without `.md`; the
+        shortest path wins a key, so a whole path beats a longer one that ends in it."""
+        tails: dict[str, str] = {}
+        other: dict[str, str] = {}
+        for p in sorted(pool, key=lambda p: (len(p), p)):
+            is_note = p.endswith(".md")
+            parts = _fold(_noext(p) if is_note else p).split("/")
+            for i in range(len(parts)):
+                (tails if is_note else other).setdefault("/".join(parts[i:]), p)
+        return tails, other
 
     def resolve(self, target: str) -> EdgeKey:
         t = target.strip().lstrip("/")
-        for pool in (self.files, self.ghosts):
-            md = [p for p in pool if p.endswith(".md")]
-            if hit := self._pick(md, t) or self._pick_file(pool, t):
+        folded = _fold(t)
+        note = folded.removesuffix(".md")
+        for tails, other in self.pools:
+            if hit := tails.get(note) or other.get(folded):
                 return ("path", hit)
         return ("topic", t.casefold())
-
-    @staticmethod
-    def _pick_file(pool: list[str], target: str) -> str | None:
-        hits = [p for p in pool if not p.endswith(".md")
-                and (_fold(p) == _fold(target) or _fold(p).endswith("/" + _fold(target)))]  # fmt: skip
-        return min(hits, key=lambda p: (len(p), p)) if hits else None
 
 
 def _fold(name: str) -> str:
@@ -224,12 +224,14 @@ def run_import(
     *,
     routes: Mapping[str, str],
     render_dir: str = "export",
+    allow_deletes: bool = False,
 ) -> ImportReport:
     """Import `vault` into `stores` (by name); the report sums them."""
     vault = Path(vault)
     report = ImportReport()
     files = scan(vault, render_dir)
     by_store: dict[str, list[str]] = {name: [] for name in stores}
+    elsewhere: dict[str, str] = {}  # notes routed to a store this run did not open
     for rel in files:
         name = route_of(rel, routes)
         if name is None:
@@ -237,8 +239,10 @@ def run_import(
                 report.unrouted.append(rel)
         elif name in by_store:
             by_store[name].append(rel)
+        else:
+            elsewhere[rel] = name
     for name, store in stores.items():
-        _import_store(vault, store, by_store[name], report)
+        _import_store(vault, store, by_store[name], report, elsewhere, allow_deletes)
     return report
 
 
@@ -248,7 +252,8 @@ def _read(vault: Path, rel: str) -> _Note:
     return _Note(rel, path, path.stat().st_mtime, file_hash(text), parse_note(rel, text))
 
 
-def _import_store(vault: Path, store: Store, files: list[str], report: ImportReport) -> None:
+def _import_store(vault: Path, store: Store, files: list[str], report: ImportReport,
+                  elsewhere: Mapping[str, str], allow_deletes: bool) -> None:  # fmt: skip
     conn = store.conn
     md = [f for f in files if f.endswith(".md")]
     notes: dict[str, _Note] = {}
@@ -302,6 +307,16 @@ def _import_store(vault: Path, store: Store, files: list[str], report: ImportRep
             vanished.pop(match[2], None)
         else:
             todo.append(("added", rel, None))
+    if moved := sorted(vanished.keys() & elsewhere.keys()):
+        to = elsewhere[moved[0]]
+        raise MemError(f"{moved[0]} is in {store.scope} but routed to {to}, which is not open: add "
+                       f"--store {to}=<path>, or it would be in neither")  # fmt: skip
+    if 2 * len(vanished) > len(synced) and not allow_deletes:  # nothing is written yet
+        raise MemError(
+            f"{len(vanished)} of the {len(synced)} notes imported into {store.scope} are not in "
+            f"{vault}: is it another vault, a subfolder or an unmounted folder? If they are really "
+            "gone, run it again with --allow-deletes"
+        )
     for mode, rel, node_id in [*renames, *sorted(todo, key=lambda t: t[1])]:
         resolver.self_ref = rel
         if warning := _created_warning(notes[rel], store.tz):

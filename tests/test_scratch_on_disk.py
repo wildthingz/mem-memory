@@ -36,7 +36,7 @@ def test_tmp_path_lives_under_the_worktree_scratch_dir_not_tmp(tmp_path, pytestc
     assert pytestconfig.rootpath == ROOT
     got = tmp_path.resolve()
     assert got.is_relative_to((ROOT / ".tmp" / f"pytest-{os.getpid()}").resolve()), got
-    assert not got.is_relative_to(TMP), got
+    assert ROOT.is_relative_to(TMP) or not got.is_relative_to(TMP), got
 
 
 def test_tempfile_uses_the_same_scratch_dir(pytestconfig):

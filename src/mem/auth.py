@@ -109,6 +109,9 @@ class Tokens:
                 found = label
         return found
 
+    def labels(self) -> set[str]:
+        return set(self._refresh())
+
     def stores_of(self, label: str) -> frozenset[str] | None:
         """The stores `label` is limited to; None for every store (and for unknown labels)."""
         return self._refresh().get(label, ("", None))[1]
@@ -557,11 +560,16 @@ class OwnerOAuth:
         name = self._clients.get(client_id, {}).get("client_name") or client_id
         return f"oauth:{name}"
 
+    def _live(self, rec: dict[str, Any] | None) -> bool:
+        """Not expired, and the mem token that approved it still exists and opens every store."""
+        if rec is None or rec["expires_at"] <= self._clock():
+            return False
+        owner = rec.get("subject")
+        return owner in self.owner.labels() and self.owner.stores_of(owner) is None
+
     def verify(self, token: str) -> str | None:
         rec = self._access.get(_digest(token))
-        if rec is None or rec["expires_at"] <= self._clock():
-            return None
-        return self._label(rec["client_id"])
+        return self._label(rec["client_id"]) if rec and self._live(rec) else None
 
     # -- the SDK provider protocol --
 
@@ -612,11 +620,7 @@ class OwnerOAuth:
         from mcp.server.auth.provider import RefreshToken
 
         rec = self._refresh.get(_digest(refresh_token))
-        if (
-            rec is None
-            or rec["client_id"] != client.client_id
-            or rec["expires_at"] <= self._clock()
-        ):
+        if rec is None or rec["client_id"] != client.client_id or not self._live(rec):
             return None
         return RefreshToken(token=refresh_token, client_id=rec["client_id"], scopes=rec["scopes"],
                             expires_at=int(rec["expires_at"]), resource=rec.get("resource"),
@@ -634,7 +638,7 @@ class OwnerOAuth:
         from mcp.server.auth.provider import AccessToken
 
         rec = self._access.get(_digest(token))
-        if rec is None or rec["expires_at"] <= self._clock():
+        if rec is None or not self._live(rec):
             return None
         return AccessToken(token=token, client_id=rec["client_id"], scopes=rec["scopes"],
                            expires_at=int(rec["expires_at"]), resource=rec.get("resource"),

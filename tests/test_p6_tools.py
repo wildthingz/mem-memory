@@ -162,3 +162,19 @@ def test_cli_review_prints_sample_and_tuning(tmp_path, make_store):
     )
     assert r.exit_code == 0 and "q: where is x" in r.output and "(empty)" in r.output
     assert "'empty_recalls': 1" in r.output
+
+
+def test_the_core_index_marks_second_hand_memories_and_review_names_a_chunks_note(make_store):
+    from mem import review
+
+    s = make_store()
+    mid = s.remember(text="Atlas lists three regions.", type="fact", about=["new:project:Atlas"],
+                     source="https://atlas.example.com").structured["id"]  # fmt: skip
+    s.remember(text="Atlas ships in May.", type="fact", about=["Atlas"])
+    lines = review.core_index(s.conn).splitlines()
+    assert [ln.endswith("· tool-sourced") for ln in lines if ln.startswith(f"{mid} ")] == [True]
+    assert sum("tool-sourced" in ln for ln in lines) == 1
+    chunk, node = s.conn.execute("SELECT id, node_id FROM chunks ORDER BY id DESC").fetchone()
+    s.conn.execute("UPDATE chunks SET id = id + 500 WHERE id = ?", (chunk,))
+    name = s.conn.execute("SELECT name FROM nodes WHERE id = ?", (node,)).fetchone()[0]
+    assert review._row(s.conn, f"c{chunk + 500}").endswith(name)

@@ -25,7 +25,7 @@ GIB = 2**30
 # CUDA context + caching-allocator overhead of the one serving process, fitted (MEM2-264) to the
 # default set's host peak: 9,461 MiB over 450 idle = 8.80 GiB, of which weights + activations below
 # are 5.76. One measurement: how it splits between per-process and per-model is not known, so it is
-# counted once per process (p3-gate.md Round 9 F's rr4b probe measures a second set).
+# counted once per process (ADR 0025).
 PROCESS_GIB = 3.0
 BYTES = {"fp32": 4, "bf16": 2, "fp16": 2}
 

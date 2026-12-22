@@ -389,3 +389,11 @@ def test_the_packager_names_the_frozen_manifest_when_it_uses_it(tmp_path):
     r, _dest = _package(tmp_path, ["a1", "a2", "a3"])
     assert r.exit_code == 0, r.output
     assert "split: " in r.output and "lme_split.tsv" in r.output
+
+
+def test_the_packager_knows_a_test_question_by_its_pool_name(tmp_path):
+    """`mem calibrate` names its pools `<question>:<kind>`."""
+    r, dest = _package(tmp_path, ["a1:answerable", "a2:negative", "t1:answerable"])
+    assert r.exit_code == 1 and "t1:answerable" in r.output and not dest.exists()
+    r, dest = _package(tmp_path, ["a1:answerable", "a2:negative", "a3:answerable"])
+    assert r.exit_code == 0, r.output

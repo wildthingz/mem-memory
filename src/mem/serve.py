@@ -38,11 +38,10 @@ from starlette.routing import Mount, Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mem import auth, contracts, shipped
-from mem.common import STORE_NAME, MemError
+from mem.common import STORE_NAME, MemError, read_only_uri
 from mem.config import Config
-from mem.gate import NO_READ_MODEL, read_gate
+from mem.gate import config_problems, read_gate
 from mem.hook import HookServer
-from mem.listmode import NO_LIST_MODEL
 from mem.models_http import ModelHost, routes
 from mem.store import Store
 from mem.testing import Embedder, Reranker
@@ -137,7 +136,7 @@ def gate_warnings(stores: Mapping[str, Path]) -> list[str]:
     for name, path in stores.items():
         if not Path(path).exists():
             continue
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        conn = sqlite3.connect(read_only_uri(path), uri=True)
         try:
             gate = read_gate(conn)
         except ValueError:
@@ -169,13 +168,13 @@ def preflight(stores: Mapping[str, Path], cfg: Config) -> list[str]:
             if ship is not None and not ship_ok:
                 problems.append(
                     f"{where}: no store yet, and {shipped.mismatch(cfg, ship)}: "
-                    f"restore the config, or run `{shipped.calibrate_fix(name, path)}`"
+                    f"restore the config, or run `{shipped.calibrate_fix(cfg, name, path)}`"
                 )
             elif not ship_ok:  # a new store starts on the shipped gate when it fits
                 problems.append(f"{where}: no store and no gate yet: fit one with `mem calibrate "
                                 f"--records <tune records> --store {name}={path}`")  # fmt: skip
             continue
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        conn = sqlite3.connect(read_only_uri(path), uri=True)
         try:
             meta = dict(conn.execute("SELECT key, value FROM meta"))
             fp_store = json.loads(meta.get("fingerprint", "{}")).get("embed")
@@ -185,7 +184,7 @@ def preflight(stores: Mapping[str, Path], cfg: Config) -> list[str]:
                     f"{str(fp_store)[:8]}, the config's embedder is {cfg.fp_embed()[:8]}: restore "
                     f"the config, or move the store to it: `mem reembed --store {name}={path} "
                     "--config <new config.yaml>`, then `mem calibrate --records <tune records> "
-                    "--config <new config.yaml> --out gate.json`, then `mem switch --gate gate.json "
+                    f"--config <new config.yaml> --out gate.json`{shipped.list_step(cfg)}, then `mem switch --gate gate.json "
                     f"--store {name}={path} --config <new config.yaml>`"
                 )
                 continue
@@ -201,7 +200,7 @@ def preflight(stores: Mapping[str, Path], cfg: Config) -> list[str]:
         if gate is None and ship is not None:
             problems.append(
                 f"{where}: no gate of its own, and {shipped.mismatch(cfg, ship)}: "
-                f"restore the config, or run `{shipped.calibrate_fix(name, path)}`"
+                f"restore the config, or run `{shipped.calibrate_fix(cfg, name, path)}`"
             )
         elif gate is None:
             problems.append(f"{where}: no gate: run `mem calibrate --records <tune records> "
@@ -210,25 +209,10 @@ def preflight(stores: Mapping[str, Path], cfg: Config) -> list[str]:
             problems.append(
                 f"{where}: gate fingerprint mismatch: the gate was fitted for "
                 f"{gate.fingerprint_hash[:8]}, the config's embedder + reranker + retrieval are "
-                f"{cfg.fp_all()[:8]}: restore the config, or run `{shipped.calibrate_fix(name, path)}`"
+                f"{cfg.fp_all()[:8]}: restore the config, or run `{shipped.calibrate_fix(cfg, name, path)}`"
             )
         else:
-            differ = [f"{k} config {v} ≠ store {getattr(gate, k)}" for k, v in cfg.gate.items()
-                      if v is not None and getattr(gate, k) != v]  # fmt: skip
-            if differ:
-                problems.append(f"{where}: gate mismatch ({'; '.join(differ)}): remove the gate "
-                                "values from config.yaml or re-run mem calibrate")  # fmt: skip
-            if cfg.p3_model and gate.read_model is None:
-                problems.append(f"{where}: {NO_READ_MODEL}")
-            if cfg.list_mode and gate.list_model is None:
-                problems.append(f"{where}: {NO_LIST_MODEL}")
-            if cfg.conflict_guard and gate.needs_read_guard():
-                problems.append(
-                    f"{where}: the gate has a conflict model but no read_guard (theta_read, ADR"
-                    " 0018) and read.conflict_guard is on: fit it (`bench syn-fit-read-guard"
-                    " --gate gate.json`, `bench gate-add-read-guard`, `mem switch --gate`) or set"
-                    " read.conflict_guard: false in config.yaml (a new fingerprint: re-calibrate)"
-                )
+            problems += [f"{where}: {why}" for why in config_problems(gate, cfg)]
     return problems
 
 
@@ -353,7 +337,8 @@ def build_app(
                                               allowed_hosts)))  # fmt: skip
     middleware = ([Middleware(auth.Audited, log=access.audit, stores=servers)]
                   if access and access.audit else [])  # fmt: skip
-    return Starlette(routes=[*(routes(models) if models else []), *mounts], lifespan=lifespan,
+    local = [Middleware(HostGuard, allowed=DEFAULT_ALLOWED_HOSTS)]  # a web page must not reach them
+    return Starlette(routes=[*(routes(models, local) if models else []), *mounts], lifespan=lifespan,
                      middleware=middleware)  # fmt: skip
 
 

@@ -125,7 +125,7 @@ def test_fresh_install_does_every_step(home):
         f"--store personal={home}/.local/share/mem/personal.db "
         f"--store work={home}/.local/share/mem/work.db\n"
     ) in unit
-    assert "%h" not in unit and "code/mem" not in unit and "--tls" not in unit
+    assert "%h" not in unit and "--tls" not in unit
     assert sorted(run.mcp) == ["mem-personal", "mem-work"]
     assert run.mcp["mem-work"] == [
         "--transport", "http", "--scope", "user", "mem-work", "http://127.0.0.1:8765/work/mcp",
@@ -270,3 +270,27 @@ def test_changed_unit_is_rewritten_and_restarted(home):
     assert code == 0, out
     assert ["systemctl", "--user", "restart", "mem.service"] in run.calls
     assert "--port 8800" in (home / ".config/systemd/user/mem.service").read_text()
+
+
+def test_flags_the_user_added_to_the_unit_survive_a_rerun(home):
+    run = FakeRunner()
+    _install(home, run)
+    unit = home / ".config/systemd/user/mem.service"
+    fresh = unit.read_text()
+    extra = f"--tls --allow-host box.ts.net --allow-host 10.0.0.0/8 --store notes={home}/notes.db"
+    unit.write_text(fresh.replace("--token-file", "--tls --token-file").replace(
+        f"work={home}/.local/share/mem/work.db", f"work={home}/elsewhere.db {extra[6:]}"))  # fmt: skip
+    code, out = _install(home, run)
+    assert code == 0, out
+    line = next(ln for ln in unit.read_text().splitlines() if ln.startswith("ExecStart="))
+    assert line.endswith(f"--store work={home}/elsewhere.db {extra}"), line
+    run.calls = []
+    code, out = _install(home, run)
+    assert code == 0 and "nothing to do" in out, out  # and it settles
+
+
+def test_a_new_port_reregisters_claude_code(home):
+    run = FakeRunner()
+    _install(home, run)
+    _install(home, run, port=8800)
+    assert "http://127.0.0.1:8800/work/mcp" in run.mcp["mem-work"]

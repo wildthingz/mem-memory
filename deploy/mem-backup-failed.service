@@ -1,7 +1,7 @@
-# systemd user unit: desktop alert when mem-backup.service fails (its OnFailure=). Needs notify-send (libnotify).
+# systemd user unit: desktop alert when mem-backup.service (the backup, or `mem doctor` after it) fails (its OnFailure=). Needs notify-send (libnotify).
 [Unit]
-Description=mem: desktop alert when the nightly backup fails
+Description=mem: desktop alert when the nightly backup or the check after it fails
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/notify-send -u critical "mem: nightly backup failed" "See: journalctl --user -u mem-backup -n 40"
+ExecStart=/usr/bin/notify-send -u critical "mem: nightly backup or health check failed" "See: journalctl --user -u mem-backup -n 40"

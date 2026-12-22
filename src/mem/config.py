@@ -84,15 +84,12 @@ def _read_section() -> dict[str, Any]:
     in recall's final set, the earlier of two same-subject memories the conflict model scores as a
     conflict at `theta_read`. Default off (the owner, 2026-10-25, ADR 0018: no cut reaches leakage 0 on SYN
     dev without hiding co-valid rows); when on, a P3 gate without `read_guard` is refused.
-    `p3_model` (the owner, 2026-10-25, ADR 0020): p comes from the P3 read model (rerank + cosine +
-    masked features) instead of the Platt logit on the rerank. Default off (B-E1: the P2 gate
-    answers 78%, the P3 read model 31%); when on, a gate without a `read_model` is refused.
     `list_mode` (ADR 0023): on by default since MEM2-261 (F2+F3 adopted in Round 9, the owner 2026-10-28);
     tau_list comes from the gate's `list_model`, so a gate without one is refused.
     `list_fill` 16 (ADR 0030) and `window_boost` {delta 3.0, slack 0.1} (ADR 0031): on by default since
     MEM2-274 (Round 10 r10-all, the host's final config)."""
     return {
-        "conflict_guard": False, "p3_model": False, "list_mode": True, "list_fill": 16,
+        "conflict_guard": False, "list_mode": True, "list_fill": 16,
         "window_boost": {"delta": 3.0, "slack": 0.1},
     }  # fmt: skip
 
@@ -107,7 +104,7 @@ def _ingest_section() -> dict[str, Any]:
 
 def _security_section() -> dict[str, Any]:
     """`at_rest_required`: `mem doctor` FAILS (not warns) on stores that are not on an encrypted
-    volume. Default false: encryption at rest is deferred (owner's backlog; p7-backup.md). A policy
+    volume. Default false: encryption at rest is the owner's choice (docs/backups.md). A policy
     switch, so outside `fp_all`."""
     return {"at_rest_required": False}
 
@@ -142,7 +139,9 @@ class Config:
         return pins.fp_embed(self.embedder)
 
     def fp_all(self) -> str:
-        sections = [self.embedder, self.reranker, self.retrieval, self.read]
+        # ADR 0038: the removed switch stays in the hash as it always was (off), so no gate is voided
+        read = {**self.read, "p3_model": False}
+        sections = [self.embedder, self.reranker, self.retrieval, read]
         batch = [{"rerank_batch_size": self.rerank_batch_size}] if self.rerank_batch_size else []
         ingest = [self.ingest] if self.resolve_dates or not self.new_checks_existing else []
         return _sha(*sections, *ingest, *batch)
@@ -196,10 +195,6 @@ class Config:
         section, so off leaves `fp_all` as it was; on, the values are in it."""
         value = self.read.get("window_boost", False)
         return None if value is False else window.settings(value)
-
-    @property
-    def p3_model(self) -> bool:
-        return bool(self.read.get("p3_model", False))
 
     @property
     def at_rest_required(self) -> bool:
@@ -300,7 +295,12 @@ def _models(cfg: Config, section: Any) -> Config:
 
 def load(path: str | Path) -> Config:
     """Defaults overlaid with the YAML file; unknown keys are an error, never ignored."""
-    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    try:
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as err:
+        raise ConfigError(f"not valid YAML: {err}") from err
+    if not isinstance(raw, dict):
+        raise ConfigError("the file must hold sections (`name: value`)")
     cfg = default_config()
     if "models" in raw:  # first: the other sections overlay the selected models
         cfg = _models(cfg, raw["models"])
@@ -314,6 +314,11 @@ def load(path: str | Path) -> Config:
         elif key == "vault":
             cfg = Config(**{**cfg.__dict__, "vault_routes": _vault_routes(value)})
         elif key in SECTIONS:
+            value = value or {}
+            if not isinstance(value, dict):
+                raise ConfigError(f"{key} must hold settings (`name: value`)")
+            if key == "read" and value.pop("p3_model", False) is not False:
+                raise ConfigError("read.p3_model was removed (ADR 0038): delete the line")
             unknown = (
                 set(value)
                 - set(getattr(cfg, key))
@@ -322,7 +327,7 @@ def load(path: str | Path) -> Config:
             )
             if unknown:
                 raise ConfigError(f"unknown field(s) in {key}: {sorted(unknown)}")
-            for sec, name in (("read", "conflict_guard"), ("read", "p3_model"), ("read", "list_mode"), ("read", "list_paging"), ("read", "split_endpoints"),
+            for sec, name in (("read", "conflict_guard"), ("read", "list_mode"), ("read", "list_paging"), ("read", "split_endpoints"),
                               ("security", "at_rest_required"), ("ingest", "resolve_dates"), ("ingest", "new_checks_existing"), ("retrieval", "session_leg")):  # fmt: skip
                 if key == sec and not isinstance(value.get(name, True), bool):
                     raise ConfigError(f"{sec}.{name} must be true or false")

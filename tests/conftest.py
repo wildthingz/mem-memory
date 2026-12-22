@@ -56,7 +56,7 @@ _RELEASE_SECTIONS = (
 
 
 def _round8_read():
-    return {"conflict_guard": False, "p3_model": False}
+    return {"conflict_guard": False}
 
 
 def _round8_ingest():
@@ -73,6 +73,12 @@ def _release_defaults_when_marked(request, monkeypatch):
         monkeypatch.setattr(mem_config, "_read_section", _RELEASE_SECTIONS[0])
         monkeypatch.setattr(mem_config, "_ingest_section", _RELEASE_SECTIONS[1])
         monkeypatch.setattr(mem_config, "_embedder_section", _RELEASE_SECTIONS[2])
+
+
+@pytest.fixture(autouse=True)
+def _no_real_server(monkeypatch):
+    """`mem doctor` asks whether mem serve runs on the default port: on the person's host it does."""
+    monkeypatch.setattr("mem.doctor.serve_listening", lambda port: False)
 
 
 @pytest.fixture(scope="session")

@@ -112,7 +112,7 @@ def load(path: Path | None = None) -> Shipped | None:
         return None
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-        gate = Gate(**doc["gate"])
+        gate = Gate.from_dict(doc["gate"])
         meta = doc["metadata"]
     except (OSError, ValueError, TypeError, KeyError) as err:
         raise MemError(f"{path}: not a shipped gate file ({type(err).__name__}: {err})") from err
@@ -126,10 +126,19 @@ def gate_for(cfg: Config) -> Gate | None:
     return s.gate if s is not None and s.gate.fingerprint_hash == cfg.fp_all() else None
 
 
-def calibrate_fix(name: str, path: Path | str) -> str:
+def list_step(cfg: Config) -> str:
+    """The commands between `mem calibrate` and `mem switch` when `cfg` needs a list_model."""
+    return (", then `bench fit-tau-list` and `bench gate-add-tau-list` (docs/install.md)"
+            if cfg.list_mode else "")  # fmt: skip
+
+
+def calibrate_fix(cfg: Config, name: str, path: Path | str) -> str:
     """The command that fits a gate for the config in force (the one fix for any gate mismatch)."""
-    return (f"mem calibrate --records <tune records> --config <config.yaml> "
-            f"--store {name}={path}")  # fmt: skip
+    fit = "mem calibrate --records <tune records> --config <config.yaml>"
+    if not cfg.list_mode:
+        return f"{fit} --store {name}={path}"
+    return (f"{fit} --out gate.json`{list_step(cfg)}, then `mem switch --gate gate.json "
+            f"--config <config.yaml> --store {name}={path}")  # fmt: skip
 
 
 def mismatch(cfg: Config, s: Shipped) -> str:

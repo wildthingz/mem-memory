@@ -205,3 +205,23 @@ def test_progress_compares_positions_not_text():
     assert _progress("m8@40", {"continuation": "m8@69", "text": "x"})
     assert _progress("e5@900", {"continuation": "e5@edges:0", "text": "tail"})
     assert _progress("e5@edges:3", {"continuation": None, "text": ""})
+
+
+def test_get_on_a_subject_marks_its_retracted_and_superseded_memories(make_store):
+    s = make_store()
+    gone = s.remember(text="Atlas ships in May.", type="fact", about=["new:project:Atlas"])
+    old = s.remember(text="Atlas has two owners.", type="fact", about=["Atlas"]).structured["id"]
+    s.remember(text="Atlas has three owners.", type="fact", about=["Atlas"], supersedes=old)
+    s.forget(id=gone.structured["id"], reason="wrong")
+    eid = s.conn.execute("SELECT id FROM nodes WHERE kind = 'entity'").fetchone()[0]
+    lines = s.get(ids=[f"e{eid}"]).text.splitlines()
+    assert any(gone.structured["id"] in ln and ln.endswith("· retracted") for ln in lines), lines
+    assert any(old + " " in ln and ln.endswith("· superseded") for ln in lines), lines
+
+
+def test_a_long_first_id_does_not_starve_the_ones_after_it(store):
+    long_id = f"m{_long_memory(store)}"
+    short = [store.remember(text=f"Rosa planted fig tree {i}.", type="fact",
+                            about=["new:topic:T"]).structured["id"] for i in range(3)]  # fmt: skip
+    text = store.get(ids=[long_id, *short], max_tokens=400).text
+    assert all(f"fig tree {i}." in text for i in range(3)), text

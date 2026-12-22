@@ -78,12 +78,12 @@ def test_default_is_the_hosts_final_config_r10_all():
     assert cfg.resolve_dates is True and cfg.list_mode is True and cfg.new_checks_existing is True
     assert cfg.ingest == {"resolve_dates": True}
     assert cfg.read == {
-        "conflict_guard": False, "p3_model": False, "list_mode": True, "list_fill": 16,
+        "conflict_guard": False, "list_mode": True, "list_fill": 16,
         "window_boost": {"delta": 3.0, "slack": 0.1},
     }  # fmt: skip
     assert cfg.list_fill == 16 and cfg.window_boost == {"delta": 3.0, "slack": 0.1}
     assert not (cfg.list_paging or cfg.split_endpoints or cfg.session_leg or cfg.conflict_guard
-                or cfg.p3_model or cfg.at_rest_required)  # fmt: skip
+                or cfg.at_rest_required)  # fmt: skip
     assert cfg.rerank_batch_size == 0 and "session_leg" not in cfg.retrieval
     assert cfg.embedder == config.catalog.EMBEDDERS["qwen3-embedding-0.6b"].section()
     assert cfg.reranker == config.catalog.RERANKERS["bge-reranker-v2-m3"].section()
@@ -236,7 +236,7 @@ def test_all_off_config_is_the_round_8_fingerprint():
     off = config.all_off_config()
     assert off.fp_all() == GOLDEN_FP_ALL_OFF and off.fp_embed() == GOLDEN_FP_EMBED_GEMMA
     assert not (off.list_mode or off.resolve_dates or off.list_paging or off.split_endpoints
-                or off.session_leg or off.conflict_guard or off.p3_model or off.list_fill
+                or off.session_leg or off.conflict_guard or off.list_fill
                 or off.window_boost)  # fmt: skip
 
 
@@ -279,3 +279,30 @@ def test_vault_routes_take_any_store_name_but_not_a_bad_one(tmp_path):
     p.write_text("vault:\n  routes:\n    research: Research/X\n")
     with pytest.raises(config.ConfigError, match="store name"):
         config.load(p)
+
+
+@pytest.mark.parametrize("text", ["models: [broken\n", "just a sentence\n"])
+def test_a_file_that_is_not_yaml_sections_is_a_config_error(tmp_path, text):
+    p = tmp_path / "c.yaml"
+    p.write_text(text)
+    with pytest.raises(config.ConfigError):
+        config.load(p)
+
+
+def test_the_removed_read_model_switch_loads_when_off_and_is_refused_when_on(tmp_path):
+    """ADR 0038: an old file that says false keeps its fingerprint, so its gate still serves."""
+    p = tmp_path / "c.yaml"
+    p.write_text("read: {p3_model: false}\n")
+    assert config.load(p).fp_all() == config.default_config().fp_all()
+    p.write_text("read: {p3_model: true}\n")
+    with pytest.raises(config.ConfigError, match="removed"):
+        config.load(p)
+    p.write_text("read:\n")  # an empty section is the defaults, not a crash
+    assert config.load(p) == config.default_config()
+
+
+@pytest.mark.parametrize("text", ["read: 5\n", "- read\n", "read: [\n"])
+def test_a_file_that_is_not_sections_of_settings_is_a_config_error(tmp_path, text):
+    (tmp_path / "c.yaml").write_text(text)
+    with pytest.raises(config.ConfigError):
+        config.load(tmp_path / "c.yaml")

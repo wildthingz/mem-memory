@@ -12,18 +12,15 @@ import math
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mem.confmodel import ConfModel
-from mem.listmode import ListModel
+from mem.listmode import NO_LIST_MODEL, ListModel
 from mem.readguard import ReadGuard
-from mem.readmodel import ReadModel
 
-NO_READ_MODEL = (
-    "read.p3_model is on but the gate has no read_model (rerank, cosine, gap; MEM2-155): refit it"
-    " (mem calibrate --objective p3, p3-gate.md) or set read.p3_model: false in config.yaml"
-    " (the default, ADR 0020; a new fingerprint)"
-)
+if TYPE_CHECKING:
+    from mem.config import Config
+
 REQUIRED = ("platt_a", "platt_b", "tau_keep", "tau_high", "gap")
 
 
@@ -36,9 +33,6 @@ class Gate:
     gap: float
     theta_conf: float | None = None  # write path, fitted from P3: cut on the conf_model score
     conf_model: dict[str, Any] | None = None  # coefficients of the conflict scorer (confmodel.py)
-    read_model: dict[str, Any] | None = (
-        None  # P3 (MEM2-155): p = σ(logistic over rerank, cosine, gap)
-    )
     read_guard: dict[str, Any] | None = None  # P3 (ADR 0018): theta_read of the read-time guard
     list_model: dict[str, Any] | None = None  # MEM2-193 (ADR 0023): tau_list of the list mode
     fit_id: str = ""
@@ -47,8 +41,6 @@ class Gate:
     tune: dict[str, Any] = field(default_factory=dict)  # achieved metrics on the tune split
 
     def __post_init__(self) -> None:
-        if self.read_model is not None:
-            ReadModel.from_dict(self.read_model)  # incomplete or tampered coefficients: refused
         if self.conf_model is not None:
             ConfModel.from_dict(self.conf_model)
         elif self.theta_conf is not None and self.theta_conf != -math.inf:
@@ -74,6 +66,11 @@ class Gate:
                     " theta_read (bench syn-fit-read-guard)"
                 )
 
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> Gate:
+        """A gate file. `read_model` is the removed P3 read model (ADR 0038): older files carry it."""
+        return cls(**{k: v for k, v in d.items() if k != "read_model"})
+
     @property
     def model(self) -> ConfModel | None:
         return None if self.conf_model is None else ConfModel.from_dict(self.conf_model)
@@ -92,29 +89,8 @@ class Gate:
         return (self.theta_conf is not None and self.theta_conf != -math.inf
                 and self.read_guard is None)  # fmt: skip
 
-    @property
-    def reader(self) -> ReadModel | None:
-        return None if self.read_model is None else ReadModel.from_dict(self.read_model)
-
-    def probs(
-        self,
-        zs: Sequence[float],
-        cosines: Sequence[float | None] | None,
-        masked: Mapping[str, Sequence[float | None]] | None = None,
-    ) -> list[float]:
-        """p of each pool member: the read model when the gate has one (it needs the cosines),
-        else the Platt logit of `z` alone (P2 gates)."""
-        if self.read_model is None:
-            return [self.p(z) for z in zs]
-        return ReadModel.from_dict(self.read_model).probs(zs, cosines, masked)
-
     def p(self, z: float) -> float:
-        if self.read_model is not None:
-            raise ValueError("this gate has a read_model: p depends on more than z, use probs()")
-        return self.platt(z)
-
-    def platt(self, z: float) -> float:
-        """σ(a·z + b): the P2 serving gate, whatever else the gate file carries."""
+        """σ(a·z + b)."""
         x = self.platt_a * z + self.platt_b
         if x >= 0:
             return 1.0 / (1.0 + math.exp(-x))
@@ -135,6 +111,27 @@ class Gate:
         if self.abstains(p1, p2):
             return [], True
         return [i for i in order if ps[i] >= self.tau_keep], False
+
+
+def config_problems(gate: Gate, cfg: Config) -> list[str]:
+    """What a gate fitted for `cfg`'s fingerprint still lacks to serve it: `mem serve` refuses to
+    start on any of these, and `mem doctor` fails."""
+    problems = []
+    differ = [f"{k} config {v} ≠ store {getattr(gate, k)}" for k, v in cfg.gate.items()
+              if v is not None and getattr(gate, k) != v]  # fmt: skip
+    if differ:
+        problems.append(f"gate mismatch ({'; '.join(differ)}): remove the gate values from"
+                        " config.yaml or re-run mem calibrate")  # fmt: skip
+    if cfg.list_mode and gate.list_model is None:
+        problems.append(NO_LIST_MODEL)
+    if cfg.conflict_guard and gate.needs_read_guard():
+        problems.append(
+            "the gate has a conflict model but no read_guard (theta_read, ADR"
+            " 0018) and read.conflict_guard is on: fit it (`bench syn-fit-read-guard"
+            " --gate gate.json`, `bench gate-add-read-guard`, `mem switch --gate`) or set"
+            " read.conflict_guard: false in config.yaml (a new fingerprint: re-calibrate)"
+        )
+    return problems
 
 
 def read_gate(conn: sqlite3.Connection) -> Gate | None:

@@ -11,8 +11,10 @@ The tools come from the `mem-personal` and `mem-work` MCP servers.
 - Before stating their preferences, or when a task names a person, project or past decision, and on
   "remember / last time / we decided / again": call `recall` on the right store.
 - Use specific nouns (`"Atlas release day"`, not `"stuff we discussed"`). One query per question.
-- Every row passed a calibrated relevance gate; `p` is its probability of being relevant. When
-  nothing clears the gate the whole answer is one line: `no relevant memories (best .22)`.
+- A calibrated relevance gate decides what comes back; `p` is a row's probability of being relevant.
+  When nothing clears the gate the whole answer is one line: `no relevant memories (best .22)`.
+  An answer that says `list mode` ("how many", "which") also holds rows that only nearly match: check
+  each one before you count it.
 - Narrow with filters when you know them: `about` (subject name or `#e45`), `type`, `kinds`
   (`memory`, `note`), `since`/`until` (on the row date), `as_of` (what was true then).
   `include_history=true` for "what changed" questions: rows then show `[from – to]`.

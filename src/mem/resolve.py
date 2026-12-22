@@ -28,6 +28,7 @@ RATIO_MIN = 0.75
 SHARED_TOKEN = 3
 NEAR = 3  # no other candidate within this distance of a typo match
 _WORD = re.compile(r"\w+", re.UNICODE)
+_NUMBER = re.compile(r"\d+")
 
 
 def levenshtein(a: str, b: str) -> int:
@@ -93,12 +94,15 @@ def lookup(store: Store, mention: str) -> int | list[Row] | None:
     ids = list(dict.fromkeys([*_trigram_leg(conn, m), *cosine]))
     tokens = {w for w in _WORD.findall(m) if len(w) >= SHARED_TOKEN}
     dist: dict[int, int] = {}
+    same_numbers: set[int] = set()
     relevant: list[Row] = []
     for nid in sorted(ids):
         typ, name = conn.execute("SELECT type, name FROM nodes WHERE id = ?", (nid,)).fetchone()
         names = {norm(name), *(r[0] for r in conn.execute(
             "SELECT alias_norm FROM aliases WHERE node_id = ?", (nid,)))}  # fmt: skip
         dist[nid] = min(levenshtein(m, n) for n in names)
+        if any(_NUMBER.findall(n) == _NUMBER.findall(m) for n in names):
+            same_numbers.add(nid)
         ratio = max(1 - levenshtein(m, n) / max(len(m), len(n)) for n in names)
         shares = any(tokens & set(_WORD.findall(n)) for n in names)
         if shares or ratio >= RATIO_MIN or cosine.get(nid, 0.0) >= THETA_NAME:
@@ -106,6 +110,11 @@ def lookup(store: Store, mention: str) -> int | list[Row] | None:
     limit = typo_limit(m)
     if limit:
         near = [n for n, d in dist.items() if d <= limit]
-        if len(near) == 1 and all(d > NEAR for n, d in dist.items() if n != near[0]):
+        # `Postgres 16` is one edit from `Postgres 15` and not a typo of it
+        if (
+            len(near) == 1
+            and near[0] in same_numbers
+            and all(d > NEAR for n, d in dist.items() if n != near[0])
+        ):
             return near[0]
     return relevant or None

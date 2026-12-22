@@ -2,8 +2,8 @@
 
 For a query the detector (`mem.aggcue`) flags as an aggregation, `read.list_mode` makes recall
 return *every* pool member whose p is at least `tau_list` (not the top-k, no τ_high / gap
-abstention), grouped by session with its date, plus one line telling the reader to list all
-matches before counting. `tau_list` is its own calibrated threshold, fitted on LME tune by nested
+abstention), grouped by session with its date, plus one line telling the reader to check each row
+and count only what matches (`read.list_fill` adds rows below the cut, ADR 0039). `tau_list` is its own calibrated threshold, fitted on LME tune by nested
 CV (`mem.listfit`) and kept in `meta.gate.list_model` with the fingerprint of the fit and of the
 Platt it is a cut of; the mode has its own token cap (`CAP_TOKENS`). With the switch off none of
 this runs and recall is byte for byte what it was.
@@ -29,7 +29,7 @@ NO_LIST_MODEL = (
     " fit-tau-list, bench gate-add-tau-list), use the gate fitted on this config, or set"
     " read.list_mode: false in config.yaml (a new fingerprint)"
 )
-INSTRUCTION = "List every match below before you count; one line per match."
+INSTRUCTION = "Check every row; count only those that match, one line each."
 MORE = "+{n} more matches above tau_list not shown (token cap {cap}); narrow the query"
 # Cost model of a list response, for the fit (pools carry no text). Measured on the layout below with
 # a typical row; `tests/test_list_mode.py` checks it never undercounts a rendered response.

@@ -71,6 +71,10 @@
           "checked": {
             "type": "integer"
           },
+          "filled": {
+            "description": "List answer: rows shown that are below the cut (ADR 0030).",
+            "type": "integer"
+          },
           "filters_dropped": {
             "items": {
               "type": "string"
@@ -100,6 +104,25 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "list_mode": {
+            "description": "Only on a list answer (ADR 0023), with `matches`.",
+            "type": "boolean"
+          },
+          "matches": {
+            "description": "List answer: rows above its cut, before the token cap.",
+            "type": "integer"
+          },
+          "next_page": {
+            "description": "Pass as `page` for the rest.",
+            "type": "string"
+          },
+          "page": {
+            "description": "Paged list answer (ADR 0024).",
+            "type": "integer"
+          },
+          "pages": {
+            "type": "integer"
           },
           "rows": {
             "items": {
@@ -162,6 +185,10 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "split": {
+            "description": "Only with read.split_endpoints on (ADR 0026).",
+            "type": "object"
           }
         },
         "required": [

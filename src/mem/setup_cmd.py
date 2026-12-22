@@ -104,9 +104,12 @@ def hub_download(repo: str, rev: str, progress: Callable[[int, int], None]) -> s
     return snapshot_download(repo, revision=rev, tqdm_class=Bar)
 
 
-def fetch_models(echo: Echo, dl: Download = hub_download) -> list[Check]:
+def fetch_models(
+    echo: Echo, dl: Download = hub_download, cfg: config_mod.Config | None = None
+) -> list[Check]:
+    """The models `cfg` names; None: the default config's, as `mem install` writes it."""
     out = []
-    for pin in doctor.configured_pins(None):  # the default config's, as `mem install` writes it
+    for pin in doctor.configured_pins(cfg):
         name = f"fetch {pin.id}"
         try:
             path = download(dl, pin.id, pin.revision, echo)
@@ -203,16 +206,16 @@ def _gpu_problem(run: Any, detail: str) -> str:
                 "pass --allow-cpu")  # fmt: skip
     if built is None:
         return (f"gpu: the driver supports CUDA {driver} but torch is a CPU build. Fix: reinstall "
-                "mem so torch matches the driver: `uv tool install --reinstall <repo>`")  # fmt: skip
+                "mem so torch matches the driver: `uv tool install --reinstall \"<repo>[models]\"`")  # fmt: skip
     return (f"gpu: torch cannot use CUDA ({detail}): the driver supports CUDA {driver} but torch "
             f"was built for CUDA {built}. Fix: update the NVIDIA driver until `nvidia-smi` reports "
             f"CUDA {built} or newer, or reinstall torch for CUDA {driver}")  # fmt: skip
 
 
-def diagnose(run: Any, opts: inst.Options) -> tuple[list[str], list[str]]:
+def diagnose(run: Any, paths: inst.Paths, opts: inst.Options) -> tuple[list[str], list[str]]:
     """`install.preconditions` with the GPU failure explained, plus the systemd user session and
     the port. (lines to show, problems that stop the setup)."""
-    shown, problems = inst.preconditions(run, opts)
+    shown, problems = inst.preconditions(run, paths, opts)
     problems = [_gpu_problem(run, p.partition("gpu: ")[2].split(". ")[0]) if p.startswith("gpu:")
                 else p for p in problems]  # fmt: skip
     if opts.uninstall or run.which("systemctl") is None:
@@ -292,13 +295,18 @@ def _problem(host: str, p: inst.Probe) -> str | None:
     return None
 
 
-def _remotes(paths: inst.Paths) -> dict[str, dict[str, str]]:
+def _remotes(paths: inst.Paths) -> dict[str, dict[str, Any]]:
     try:
         return json.loads((paths.config / "remotes.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
     except ValueError as err:
         raise MemError(f"{paths.short(paths.config / 'remotes.json')}: {err}") from err
+
+
+def _remote_stores(remote: dict[str, Any]) -> list[str]:
+    """The stores its token opens; `stores` is only written for a token limited to some."""
+    return remote.get("stores") or list(serve.STORE_NAMES)
 
 
 def check_remotes(paths: inst.Paths, run: Any) -> list[Check]:
@@ -312,7 +320,7 @@ def check_remotes(paths: inst.Paths, run: Any) -> list[Check]:
             out.append(Check(label, "fail", f"no token file. Fix: `mem setup --remote "
                              f"{remote['host']}`"))  # fmt: skip
             continue
-        p = run.probe(f"{remote['url']}/personal/mcp", token)
+        p = run.probe(f"{remote['url']}/{_remote_stores(remote)[0]}/mcp", token)
         if (why := _problem(remote["host"], p)) is not None:
             out.append(Check(label, "fail", why))
         elif p.ms > LATENCY_WARN_MS:
@@ -414,9 +422,10 @@ def _remote_name(host: str) -> tuple[str, str]:
     return "".join(c if c.isalnum() or c in "_-" else "-" for c in name) or "remote", url
 
 
-def _remote_servers(paths: inst.Paths, name: str, url: str) -> list[ss.Endpoint]:
+def _remote_servers(paths: inst.Paths, name: str, remote: dict[str, Any]) -> list[ss.Endpoint]:
     token = paths.config / f"remote-{name}.token"
-    return [ss.Endpoint(f"mem-{name}-{n}", f"{url}/{n}/mcp", token) for n in serve.STORE_NAMES]
+    return [ss.Endpoint(f"mem-{name}-{n}", f"{remote['url']}/{n}/mcp", token)
+            for n in _remote_stores(remote)]  # fmt: skip
 
 
 def _confirm(opts: SetupOptions, plan: inst.Plan, ask: Callable[[str], str], echo: Echo) -> bool:
@@ -477,7 +486,7 @@ def main(opts: SetupOptions, run: Any, paths: inst.Paths, echo: Echo = print,
 def _local(opts: SetupOptions, run: Any, paths: inst.Paths, ctx: ss.Context,
            harnesses: list[Any], echo: Echo, ask: Callable[[str], str]) -> int:  # fmt: skip
     verb = "uninstall" if opts.uninstall else "setup"
-    shown, problems = diagnose(run, opts)
+    shown, problems = diagnose(run, paths, opts)
     for line in shown:
         echo(line)
     for line in problems:
@@ -574,7 +583,7 @@ def _plan_uninstall_extras(plan: inst.Plan, run: Any, paths: inst.Paths, opts: S
                            echo: Echo) -> None:  # fmt: skip
     remotes = _remotes(paths)
     for name, remote in remotes.items():
-        for e in _remote_servers(paths, name, remote["url"]):
+        for e in _remote_servers(paths, name, remote):
             if opts.mcp and inst._registered(run, paths, e.name):
                 plan.do("mcp", f"unregister {e.name}",
                         cmd=["claude", "mcp", "remove", "--scope", "user", e.name])  # fmt: skip
@@ -609,17 +618,22 @@ def _remote(opts: SetupOptions, run: Any, paths: inst.Paths, ctx: ss.Context,
                            f"`mem setup --remote {code_host} --code ...` or ask for a new code")  # fmt: skip
     else:
         token = ask_secret(f"Token for {host} (`mem token add <label>` there): ").strip()
+    entry: dict[str, Any] = {"host": host, "url": url}
     p = run.probe(f"{url}/personal/mcp", token)
+    if p.status == 403:  # a token limited to some stores (`mem token add --store`): find them
+        probes = {n: run.probe(f"{url}/{n}/mcp", token) for n in serve.STORE_NAMES[1:]}
+        entry["stores"] = [n for n, q in probes.items() if q.status == 200]
+        p = next((q for q in probes.values() if q.status == 200), p)
     problem = _problem(host, p)
     if problem:
         echo(f"[FAIL] remote: {problem}")
         echo("mem setup --remote changed nothing.")
         return 1
-    echo(f"[ok  ] remote: {host} reachable, token accepted, {p.ms:.0f} ms")
-    servers = _remote_servers(paths, name, url)
+    echo(f"[ok  ] remote: {host} reachable, token accepted for {' and '.join(_remote_stores(entry))}, "
+         f"{p.ms:.0f} ms")  # fmt: skip
+    servers = _remote_servers(paths, name, entry)
     token_file = paths.config / f"remote-{name}.token"
     remotes = _remotes(paths)
-    entry = {"host": host, "url": url}
     same_token = token_file.exists() and token_file.read_text(encoding="utf-8").strip() == token
     plan = inst.Plan()
     if same_token and remotes.get(name) == entry:
@@ -652,7 +666,7 @@ def _remote(opts: SetupOptions, run: Any, paths: inst.Paths, ctx: ss.Context,
     return 0
 
 
-def _store_remote(paths: inst.Paths, name: str, entry: dict[str, str], token: str) -> None:
+def _store_remote(paths: inst.Paths, name: str, entry: dict[str, Any], token: str) -> None:
     inst._write(paths.config / f"remote-{name}.token", token + "\n", 0o600)()
     remotes = {**_remotes(paths), name: entry}
     inst._write(paths.config / "remotes.json", json.dumps(remotes, indent=1) + "\n")()

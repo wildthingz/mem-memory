@@ -1,4 +1,4 @@
-"""Proof tests for the MEM2-222 review of bosmang/rv2-integrate (+ MEM2-248) at 43860d3 / 0135349.
+"""Proof tests for the MEM2-222 review of rv2-integrate (+ MEM2-248) at 43860d3 / 0135349.
 
 Each test names the finding it proves. The tests marked "missing test" pass on the current code and
 exist because a mutation probe showed nothing covered the behaviour; the others fail on the current code.

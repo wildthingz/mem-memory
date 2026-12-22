@@ -19,7 +19,7 @@ import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from markupsafe import Markup, escape
 
-from mem.common import MemError
+from mem.common import MemError, read_only_uri
 
 _PLAIN = re.compile(r"^[A-Za-z0-9_./:@+-][A-Za-z0-9_./:@ +-]*$")
 
@@ -269,7 +269,7 @@ def render_path(path: str | Path, out: str | Path, *, html: bool = False) -> Ren
     """Like `render_store`, reading the store file read-only."""
     if not Path(path).is_file():
         raise MemError(f"no store at {path}")
-    conn = sqlite3.connect(f"file:{quote(str(Path(path).resolve()))}?mode=ro", uri=True)
+    conn = sqlite3.connect(read_only_uri(path), uri=True)
     try:
         return render_store(conn, out, html=html)
     finally:

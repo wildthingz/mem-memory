@@ -20,8 +20,7 @@ import sqlite_vec
 from mem import catalog, link, read, schema, sessionvec, subjects, window, write
 from mem.common import STORE_NAME, MemError, ToolResult, fmt_ts
 from mem.config import default_config
-from mem.gate import NO_READ_MODEL, Gate, read_gate
-from mem.readmodel import ReadModel
+from mem.gate import Gate, read_gate
 from mem.testing import Embedder, Reranker
 
 
@@ -118,11 +117,6 @@ class Store:
         return None if value is False else window.settings(value)
 
     @property
-    def p3_model(self) -> bool:
-        """`read.p3_model` (ADR 0020): p comes from the gate's read model, not the Platt logit."""
-        return bool(self.read_cfg.get("p3_model", False))
-
-    @property
     def session_leg(self) -> bool:
         """`retrieval.session_leg` (ADR 0022): one vector per note/session and a leg over them."""
         return bool(self.retrieval.get("session_leg", False))
@@ -143,20 +137,14 @@ class Store:
         names of any type. On unless written false."""
         return bool(self.ingest_cfg.get("new_checks_existing", True))
 
+    def day(self, ts: str) -> str:
+        """`nodes.date` of a UTC timestamp: the day in the store's zone, YYYY-MM-DD."""
+        return self.ref_date(ts).isoformat()
+
     def ref_date(self, ts: str) -> date:
         """The calendar date of a UTC timestamp in the store's zone: what "today" meant to the
         person who wrote the note."""
         return datetime.fromisoformat(ts).astimezone(ZoneInfo(self.tz)).date()
-
-    def read_model(self) -> ReadModel | None:
-        """The read model in force: the gate's when `read.p3_model` is on (a gate without one is
-        refused), else None: the P2 Platt gate, whatever the gate file carries."""
-        if not self.p3_model or self.gate is None:
-            return None
-        rm = self.gate.reader
-        if rm is None:
-            raise ValueError(NO_READ_MODEL)
-        return rm
 
     @classmethod
     def open(
@@ -226,8 +214,8 @@ class Store:
         )  # fmt: skip
 
     def query_vector(self, query: str) -> list[float]:
-        """The query-prompt embedding; the last one is memoised so the read model's cosines (which
-        need the same vector `candidate_pool` used) cost no second embedding call."""
+        """The query-prompt embedding; the last one is memoised, so another leg or caller that
+        needs the same vector costs no second embedding call."""
         if self._last_query is None or self._last_query[0] != query:
             vec = self.embedder.embed_query(catalog.query_prompt(self.embedder) + query)
             self._last_query = (query, vec)

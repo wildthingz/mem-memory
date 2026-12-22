@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from mem import calibrate, reembed
 from mem.cli import app
-from mem.config import default_config
+from mem.config import default_config, stub_config
 from mem.gate import Gate, gate_json, read_gate
 from mem.serve import preflight
 from mem.store import Store
@@ -94,19 +94,6 @@ def test_serve_refuses_when_config_gate_differs_from_the_store(tmp_path):
     cfg = STUB.replace("gate", tau_keep=0.4)
     problems = preflight({"personal": tmp_path / "p.db"}, cfg)
     assert len(problems) == 1 and "tau_keep" in problems[0]
-
-
-def test_preflight_refuses_a_gate_without_a_read_model_only_when_p3_model_is_on(tmp_path):
-    cfg_on = STUB.replace("read", p3_model=True)
-    _gated_store(tmp_path / "p.db", cfg=cfg_on)
-    problems = preflight({"personal": tmp_path / "p.db"}, cfg_on)
-    assert len(problems) == 1 and "p3_model" in problems[0] and "read_model" in problems[0]
-
-
-def test_preflight_accepts_a_gate_without_a_read_model_when_p3_model_is_off(tmp_path):
-    _gated_store(tmp_path / "p.db")
-    assert STUB.p3_model is False
-    assert preflight({"personal": tmp_path / "p.db"}, STUB) == []
 
 
 # ---- mem calibrate --------------------------------------------------------------------------
@@ -224,12 +211,16 @@ def test_reembed_cli_then_switch_moves_a_store_to_the_new_embedder(tmp_path, fre
     assert preflight({"personal": path}, STUB) == []
 
 
-def test_reembed_cli_never_creates_a_store(tmp_path):
-    r = CliRunner().invoke(app, ["reembed", "--embedder", "hash", "--store",
+@pytest.mark.parametrize("command", ["reembed", "switch"])
+def test_a_wrong_store_path_never_creates_a_store(tmp_path, command):
+    gate_file = tmp_path / "gate.json"
+    gate_file.write_text(gate_json(Gate(1.0, 0.0, 0.5, 0.5, 0.0, fingerprint_hash=STUB.fp_all())))
+    gate = ["--gate", str(gate_file)] if command == "switch" else []
+    r = CliRunner().invoke(app, [command, "--embedder", "hash", *gate, "--store",
                                  f"personal={tmp_path}/p.db"])  # fmt: skip
     assert r.exit_code == 1
     assert "no store" in r.output
-    assert not (tmp_path / "p.db").exists()
+    assert [p.name for p in tmp_path.iterdir()] == ["gate.json"]
 
 
 def test_reembed_cli_refuses_an_embedder_the_pinned_model_is_not(tmp_path, free_port):
@@ -250,3 +241,39 @@ def test_preflight_refuses_a_gate_without_a_list_model_only_when_list_mode_is_on
     _gated_store(tmp_path / "q.db")
     assert STUB.list_mode is False
     assert preflight({"personal": tmp_path / "q.db"}, STUB) == []
+
+
+# ---- a gate without a list_model under the default config --------------------------------------
+
+
+@pytest.mark.release_defaults
+def test_calibrate_does_not_write_a_gate_that_serve_would_refuse(tmp_path):
+    cfg = stub_config()
+    assert cfg.list_mode
+    rec = _records(tmp_path, cfg.fp_all())
+    base = ["calibrate", "--records", str(rec), "--embedder", "hash"]
+    r = CliRunner().invoke(app, [*base, "--store", f"personal={tmp_path}/p.db"])
+    assert r.exit_code == 1 and "gate-add-tau-list" in r.output, r.output
+    assert not (tmp_path / "p.db").exists()
+    r = CliRunner().invoke(app, [*base, "--out", str(tmp_path / "gate.json")])
+    assert r.exit_code == 0 and (tmp_path / "gate.json").exists(), r.output
+
+
+@pytest.mark.release_defaults
+def test_doctor_fails_a_gate_that_serve_refuses_and_switch_goes_back(tmp_path, monkeypatch):
+    from mem import doctor, shipped
+
+    cfg = stub_config()
+    good = Gate(1.0, 0.0, 0.5, 0.5, 0.0, fingerprint_hash=cfg.fp_all())
+    monkeypatch.setattr(shipped, "load", lambda path=None: shipped.Shipped(good, {
+        "fit_date": "2026-10-26", "mem_version": "1"}))  # fmt: skip
+    db = tmp_path / "personal.db"
+    _gated_store(db, cfg=cfg)
+    (problem,) = preflight({"personal": db}, cfg)
+    (check,) = doctor.check_gate([db], cfg)
+    assert "list_model" in problem
+    assert check.status == "fail" and "list_model" in check.detail and "mem switch" in check.detail
+    r = CliRunner().invoke(app, ["switch", "--embedder", "hash", "--store", f"personal={db}"])
+    assert r.exit_code == 0 and "the shipped gate" in r.output, r.output
+    assert preflight({"personal": db}, cfg) == []
+    assert doctor.check_gate([db], cfg)[0].status == "ok"

@@ -39,11 +39,11 @@
   },
   "fingerprint_hash": "3f8c9c11ed6e26fed85e2c0f262ca27db519fff07ef89f15591120a222bdea6f",
   "fit_id": "lme-s-tune-v1",
-  "fitted_at": "2026-10-29T15:11:42Z",
-  "gap": 0.0009212095,
+  "fitted_at": "2026-12-22T15:02:57Z",
+  "gap": 0.0,
   "list_model": {
    "cap_tokens": 1000,
-   "fingerprint": "cf189d780c1fce96d4cda4b629c4159746964d5c48973b91e3fa7dae2f99d288",
+   "fingerprint": "ae39a420de7342c48e31cbbaebb979d1d611055fdb68adc2fa0f0d73d1f1352f",
    "floor": 0.95,
    "nested": {
     "cap_tokens": 1000,
@@ -88,7 +88,7 @@
        "truncated": 0.0
       },
       "n_train": 31,
-      "tau_list": 0.022800521538501598,
+      "tau_list": 0.022800521538501588,
       "train_coverage": 0.956989
      },
      {
@@ -104,7 +104,7 @@
        "truncated": 0.0
       },
       "n_train": 30,
-      "tau_list": 0.022800521538501598,
+      "tau_list": 0.022800521538501588,
       "train_coverage": 0.955556
      },
      {
@@ -120,7 +120,7 @@
        "truncated": 0.0
       },
       "n_train": 29,
-      "tau_list": 0.04551394982132739,
+      "tau_list": 0.04551394982132737,
       "train_coverage": 0.954023
      },
      {
@@ -136,22 +136,21 @@
        "truncated": 0.0
       },
       "n_train": 32,
-      "tau_list": 0.022990812881254798,
+      "tau_list": 0.022990812881254787,
       "train_coverage": 0.958333
      }
     ],
     "worst_heldout_coverage": 0.733333
    },
-   "platt_a": 0.5306220174207272,
-   "platt_b": 0.05113704161412311,
-   "tau_list": 0.03073935721279316,
+   "platt_a": 0.5306220174207273,
+   "platt_b": 0.05113704161412331,
+   "tau_list": 0.030739357212793146,
    "version": 1
   },
-  "platt_a": 0.5306220174207272,
-  "platt_b": 0.05113704161412311,
+  "platt_a": 0.5306220174207273,
+  "platt_b": 0.05113704161412331,
   "read_guard": null,
-  "read_model": null,
-  "tau_high": 1.0,
+  "tau_high": 0.05348793024695755,
   "tau_keep": 0.05348793024695755,
   "theta_conf": -6.31629,
   "tune": {
@@ -169,7 +168,7 @@
      "ira": 0.407407,
      "precision": 0.721519,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "coverage_any",
       "far"
@@ -183,7 +182,7 @@
      "ira": 0.396226,
      "precision": 0.727273,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "coverage_any",
       "far"
@@ -197,7 +196,7 @@
      "ira": 0.384615,
      "precision": 0.733333,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "coverage_any",
       "far"
@@ -211,7 +210,7 @@
      "ira": 0.372549,
      "precision": 0.736111,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "coverage_any",
       "far"
@@ -239,7 +238,7 @@
      "ira": 0.354167,
      "precision": 0.742424,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "coverage_any",
       "far"
@@ -253,7 +252,7 @@
      "ira": 0.347826,
      "precision": 0.75,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "coverage_any",
       "far"
@@ -267,7 +266,7 @@
      "ira": 0.326087,
      "precision": 0.741379,
      "tau_high": 1.0,
-     "tau_keep": 0.517968282402876,
+     "tau_keep": 0.5179682824028761,
      "unmet": [
       "coverage_any",
       "far"
@@ -295,7 +294,7 @@
      "ira": 0.311111,
      "precision": 0.754386,
      "tau_high": 1.0,
-     "tau_keep": 0.517968282402876,
+     "tau_keep": 0.5179682824028761,
      "unmet": [
       "coverage_any",
       "far"
@@ -309,7 +308,7 @@
      "ira": 0.295455,
      "precision": 0.763636,
      "tau_high": 1.0,
-     "tau_keep": 0.517968282402876,
+     "tau_keep": 0.5179682824028761,
      "unmet": [
       "coverage_any",
       "far"
@@ -323,7 +322,7 @@
      "ira": 0.27907,
      "precision": 0.769231,
      "tau_high": 1.0,
-     "tau_keep": 0.517968282402876,
+     "tau_keep": 0.5179682824028761,
      "unmet": [
       "coverage_any",
       "far"
@@ -337,7 +336,7 @@
      "ira": 0.243902,
      "precision": 0.791667,
      "tau_high": 1.0,
-     "tau_keep": 0.517968282402876,
+     "tau_keep": 0.5179682824028761,
      "unmet": [
       "coverage_any",
       "far"
@@ -379,7 +378,7 @@
      "ira": 0.216216,
      "precision": 0.809524,
      "tau_high": 1.0,
-     "tau_keep": 0.517968282402876,
+     "tau_keep": 0.5179682824028761,
      "unmet": [
       "coverage_any",
       "far"
@@ -477,7 +476,7 @@
      "ira": 0.16129,
      "precision": 0.864865,
      "tau_high": 1.0,
-     "tau_keep": 0.4200949642093027,
+     "tau_keep": 0.4200949642093028,
      "unmet": [
       "coverage_any",
       "far"
@@ -519,7 +518,7 @@
      "ira": 0.076923,
      "precision": 0.923077,
      "tau_high": 1.0,
-     "tau_keep": 0.54760272001005,
+     "tau_keep": 0.5476027200100501,
      "unmet": [
       "coverage_any",
       "far"
@@ -561,7 +560,7 @@
      "ira": 2.619048,
      "precision": 0.342629,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.05295620126719234,
+     "tau_keep": 0.05295620126719232,
      "unmet": [
       "delivered_precision",
       "ira"
@@ -575,7 +574,7 @@
      "ira": 2.71875,
      "precision": 0.334608,
      "tau_high": 0.0531571775,
-     "tau_keep": 0.04952022691767078,
+     "tau_keep": 0.04952022691767076,
      "unmet": [
       "delivered_precision",
       "ira"
@@ -589,7 +588,7 @@
      "ira": 2.738095,
      "precision": 0.336538,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.04952022691767078,
+     "tau_keep": 0.04952022691767076,
      "unmet": [
       "delivered_precision",
       "ira"
@@ -631,7 +630,7 @@
      "ira": 4.429688,
      "precision": 0.247012,
      "tau_high": 0.0531571775,
-     "tau_keep": 0.022990812881254798,
+     "tau_keep": 0.022990812881254787,
      "unmet": [
       "delivered_precision",
       "ira"
@@ -645,7 +644,7 @@
      "ira": 0.482143,
      "precision": 0.686047,
      "tau_high": 1.0,
-     "tau_keep": 0.4200949642093027,
+     "tau_keep": 0.4200949642093028,
      "unmet": [
       "delivered_precision",
       "coverage_any",
@@ -660,7 +659,7 @@
      "ira": 0.472727,
      "precision": 0.690476,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "coverage_any",
@@ -690,7 +689,7 @@
      "ira": 1.90991,
      "precision": 0.419178,
      "tau_high": 0.9109597855,
-     "tau_keep": 0.08094058863424923,
+     "tau_keep": 0.08094058863424919,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -705,7 +704,7 @@
      "ira": 1.929825,
      "precision": 0.413333,
      "tau_high": 0.13768458249999999,
-     "tau_keep": 0.08094058863424923,
+     "tau_keep": 0.08094058863424919,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -720,7 +719,7 @@
      "ira": 1.928571,
      "precision": 0.416216,
      "tau_high": 0.13768458249999999,
-     "tau_keep": 0.08094058863424923,
+     "tau_keep": 0.08094058863424919,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -810,7 +809,7 @@
      "ira": 2.333333,
      "precision": 0.369369,
      "tau_high": 1.0,
-     "tau_keep": 0.06201221631436895,
+     "tau_keep": 0.06201221631436892,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -900,7 +899,7 @@
      "ira": 2.658537,
      "precision": 0.344689,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.05295620126719234,
+     "tau_keep": 0.05295620126719232,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -915,7 +914,7 @@
      "ira": 2.818182,
      "precision": 0.337864,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.04952022691767078,
+     "tau_keep": 0.04952022691767076,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -930,7 +929,7 @@
      "ira": 2.848739,
      "precision": 0.337891,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.04952022691767078,
+     "tau_keep": 0.04952022691767076,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -975,7 +974,7 @@
      "ira": 3.766467,
      "precision": 0.228221,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.023658365444400267,
+     "tau_keep": 0.023658365444400257,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -990,7 +989,7 @@
      "ira": 3.763314,
      "precision": 0.226277,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.023346560006787472,
+     "tau_keep": 0.023346560006787462,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1005,7 +1004,7 @@
      "ira": 3.940789,
      "precision": 0.235969,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.023346560006787472,
+     "tau_keep": 0.023346560006787462,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1020,7 +1019,7 @@
      "ira": 3.8,
      "precision": 0.22449,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.022990812881254798,
+     "tau_keep": 0.022990812881254787,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1035,7 +1034,7 @@
      "ira": 3.986842,
      "precision": 0.234848,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.022990812881254798,
+     "tau_keep": 0.022990812881254787,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1050,7 +1049,7 @@
      "ira": 4.422414,
      "precision": 0.257598,
      "tau_high": 0.0739305335,
-     "tau_keep": 0.023658365444400267,
+     "tau_keep": 0.023658365444400257,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1065,7 +1064,7 @@
      "ira": 4.060773,
      "precision": 0.204545,
      "tau_high": 0.9109597855,
-     "tau_keep": 0.019176387838912918,
+     "tau_keep": 0.019176387838912907,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1080,7 +1079,7 @@
      "ira": 4.086957,
      "precision": 0.20085,
      "tau_high": 0.9109597855,
-     "tau_keep": 0.018620190867323982,
+     "tau_keep": 0.01862019086732397,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1095,7 +1094,7 @@
      "ira": 4.097826,
      "precision": 0.201271,
      "tau_high": 0.9109597855,
-     "tau_keep": 0.01851378771163875,
+     "tau_keep": 0.01851378771163874,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1110,7 +1109,7 @@
      "ira": 4.157303,
      "precision": 0.202586,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.018620190867323982,
+     "tau_keep": 0.01862019086732397,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1125,7 +1124,7 @@
      "ira": 4.168539,
      "precision": 0.203008,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.01851378771163875,
+     "tau_keep": 0.01851378771163874,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1140,7 +1139,7 @@
      "ira": 4.980519,
      "precision": 0.197699,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.01475153661256838,
+     "tau_keep": 0.014751536612568367,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1155,7 +1154,7 @@
      "ira": 4.689474,
      "precision": 0.176525,
      "tau_high": 0.9109597855,
-     "tau_keep": 0.01475153661256838,
+     "tau_keep": 0.014751536612568367,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1170,7 +1169,7 @@
      "ira": 4.821229,
      "precision": 0.180437,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.01475153661256838,
+     "tau_keep": 0.014751536612568367,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1185,7 +1184,7 @@
      "ira": 5.647059,
      "precision": 0.213115,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.011697103263680444,
+     "tau_keep": 0.011697103263680437,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1200,7 +1199,7 @@
      "ira": 5.669421,
      "precision": 0.211494,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.011697103263680444,
+     "tau_keep": 0.011697103263680437,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1215,7 +1214,7 @@
      "ira": 5.715517,
      "precision": 0.212589,
      "tau_high": 0.0739305335,
-     "tau_keep": 0.011697103263680444,
+     "tau_keep": 0.011697103263680437,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1230,7 +1229,7 @@
      "ira": 5.512987,
      "precision": 0.182868,
      "tau_high": 0.061964992499999996,
-     "tau_keep": 0.011697103263680444,
+     "tau_keep": 0.011697103263680437,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1245,7 +1244,7 @@
      "ira": 5.412429,
      "precision": 0.165505,
      "tau_high": 0.02333986,
-     "tau_keep": 0.013112011267703215,
+     "tau_keep": 0.013112011267703203,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1260,7 +1259,7 @@
      "ira": 5.414365,
      "precision": 0.163108,
      "tau_high": 0.06519617250000001,
-     "tau_keep": 0.011697103263680444,
+     "tau_keep": 0.011697103263680437,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1275,7 +1274,7 @@
      "ira": 5.512821,
      "precision": 0.151539,
      "tau_high": 0.0186440145,
-     "tau_keep": 0.011697103263680444,
+     "tau_keep": 0.011697103263680437,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1290,7 +1289,7 @@
      "ira": 5.740113,
      "precision": 0.158244,
      "tau_high": 0.02333986,
-     "tau_keep": 0.011697103263680444,
+     "tau_keep": 0.011697103263680437,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1305,7 +1304,7 @@
      "ira": 0.590909,
      "precision": 0.654867,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1321,7 +1320,7 @@
      "ira": 0.533333,
      "precision": 0.666667,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1337,7 +1336,7 @@
      "ira": 0.525424,
      "precision": 0.670213,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1353,7 +1352,7 @@
      "ira": 0.647059,
      "precision": 0.639344,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1369,7 +1368,7 @@
      "ira": 0.508772,
      "precision": 0.674157,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1385,7 +1384,7 @@
      "ira": 0.641791,
      "precision": 0.638655,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1401,7 +1400,7 @@
      "ira": 0.666667,
      "precision": 0.622951,
      "tau_high": 1.0,
-     "tau_keep": 0.4200949642093027,
+     "tau_keep": 0.4200949642093028,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1417,7 +1416,7 @@
      "ira": 0.590164,
      "precision": 0.653846,
      "tau_high": 0.8611276755,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1465,7 +1464,7 @@
      "ira": 0.71831,
      "precision": 0.613636,
      "tau_high": 1.0,
-     "tau_keep": 0.4200949642093027,
+     "tau_keep": 0.4200949642093028,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1513,7 +1512,7 @@
      "ira": 0.65625,
      "precision": 0.631579,
      "tau_high": 0.8929837775,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1529,7 +1528,7 @@
      "ira": 0.629032,
      "precision": 0.638889,
      "tau_high": 0.8929837775,
-     "tau_keep": 0.4200949642093027,
+     "tau_keep": 0.4200949642093028,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1545,7 +1544,7 @@
      "ira": 0.728571,
      "precision": 0.616541,
      "tau_high": 1.0,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1561,7 +1560,7 @@
      "ira": 0.724638,
      "precision": 0.621212,
      "tau_high": 0.45634554,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1577,7 +1576,7 @@
      "ira": 0.714286,
      "precision": 0.609375,
      "tau_high": 1.0,
-     "tau_keep": 0.4200949642093027,
+     "tau_keep": 0.4200949642093028,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1609,7 +1608,7 @@
      "ira": 0.650794,
      "precision": 0.630631,
      "tau_high": 0.9109597855,
-     "tau_keep": 0.4439113266466914,
+     "tau_keep": 0.4439113266466915,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1785,7 +1784,7 @@
      "ira": 0.731343,
      "precision": 0.601626,
      "tau_high": 0.8929837775,
-     "tau_keep": 0.4200949642093027,
+     "tau_keep": 0.4200949642093028,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1849,7 +1848,7 @@
      "ira": 0.727273,
      "precision": 0.6,
      "tau_high": 0.9109597855,
-     "tau_keep": 0.4200949642093027,
+     "tau_keep": 0.4200949642093028,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1929,7 +1928,7 @@
      "ira": 1.105263,
      "precision": 0.533333,
      "tau_high": 1.0,
-     "tau_keep": 0.2171122531355145,
+     "tau_keep": 0.21711225313551447,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -1945,7 +1944,7 @@
      "ira": 0.764706,
      "precision": 0.587302,
      "tau_high": 0.8929837775,
-     "tau_keep": 0.40001329548217335,
+     "tau_keep": 0.4000132954821734,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2041,7 +2040,7 @@
      "ira": 1.11828,
      "precision": 0.533632,
      "tau_high": 0.301350079,
-     "tau_keep": 0.2171122531355145,
+     "tau_keep": 0.21711225313551447,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2153,7 +2152,7 @@
      "ira": 1.131868,
      "precision": 0.533937,
      "tau_high": 0.23723556299999998,
-     "tau_keep": 0.2171122531355145,
+     "tau_keep": 0.21711225313551447,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2297,7 +2296,7 @@
      "ira": 1.186047,
      "precision": 0.527778,
      "tau_high": 0.301350079,
-     "tau_keep": 0.2171122531355145,
+     "tau_keep": 0.21711225313551447,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2361,7 +2360,7 @@
      "ira": 1.371134,
      "precision": 0.496212,
      "tau_high": 0.23337649300000002,
-     "tau_keep": 0.1584791578852422,
+     "tau_keep": 0.15847915788524214,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2377,7 +2376,7 @@
      "ira": 1.368421,
      "precision": 0.498069,
      "tau_high": 0.23723556299999998,
-     "tau_keep": 0.1584791578852422,
+     "tau_keep": 0.15847915788524214,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2393,7 +2392,7 @@
      "ira": 1.387097,
      "precision": 0.498054,
      "tau_high": 0.23723556299999998,
-     "tau_keep": 0.1584791578852422,
+     "tau_keep": 0.15847915788524214,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2409,7 +2408,7 @@
      "ira": 1.391304,
      "precision": 0.5,
      "tau_high": 0.23723556299999998,
-     "tau_keep": 0.1584791578852422,
+     "tau_keep": 0.15847915788524214,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2425,7 +2424,7 @@
      "ira": 1.44,
      "precision": 0.480144,
      "tau_high": 1.0,
-     "tau_keep": 0.13935191584556797,
+     "tau_keep": 0.13935191584556794,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2489,7 +2488,7 @@
      "ira": 1.538462,
      "precision": 0.463087,
      "tau_high": 0.13768458249999999,
-     "tau_keep": 0.12178245986872686,
+     "tau_keep": 0.12178245986872689,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2505,7 +2504,7 @@
      "ira": 1.533981,
      "precision": 0.466216,
      "tau_high": 0.9109597855,
-     "tau_keep": 0.12178245986872686,
+     "tau_keep": 0.12178245986872689,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2569,7 +2568,7 @@
      "ira": 1.53,
      "precision": 0.46875,
      "tau_high": 0.301350079,
-     "tau_keep": 0.12178245986872686,
+     "tau_keep": 0.12178245986872689,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2681,7 +2680,7 @@
      "ira": 1.675926,
      "precision": 0.444785,
      "tau_high": 0.13768458249999999,
-     "tau_keep": 0.10356958494992032,
+     "tau_keep": 0.10356958494992029,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2697,7 +2696,7 @@
      "ira": 1.465116,
      "precision": 0.491935,
      "tau_high": 0.301350079,
-     "tau_keep": 0.1584791578852422,
+     "tau_keep": 0.15847915788524214,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -2889,7 +2888,7 @@
      "ira": 1.526316,
      "precision": 0.486726,
      "tau_high": 0.41077731,
-     "tau_keep": 0.1584791578852422,
+     "tau_keep": 0.15847915788524214,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -3049,7 +3048,7 @@
      "ira": 5.647059,
      "precision": 0.214188,
      "tau_high": 0.301350079,
-     "tau_keep": 0.011697103263680444,
+     "tau_keep": 0.011697103263680437,
      "unmet": [
       "delivered_precision",
       "ira",
@@ -3173,7 +3172,7 @@
    }
   },
   "fingerprint": "3f8c9c11ed6e26fed85e2c0f262ca27db519fff07ef89f15591120a222bdea6f",
-  "fit_date": "2026-10-29T15:11:42Z",
+  "fit_date": "2026-12-22T15:02:57Z",
   "licences": [
    {
     "copyright": "Copyright (c) 2024 Di Wu",

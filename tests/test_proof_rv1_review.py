@@ -1,4 +1,4 @@
-"""MEM2-198 review proofs (round 1) for the Round 9 branch `bosmang/mem2-202` at 6174bd3.
+"""MEM2-198 review proofs (round 1) for the Round 9 branch `mem2-202` at 6174bd3.
 
 Each test fails on the reviewed commit and documents one finding; they are regression tests for
 the fix. Finding ids match the review comment / `verdict` document on MEM2-198."""

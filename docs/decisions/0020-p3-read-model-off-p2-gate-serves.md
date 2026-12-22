@@ -1,6 +1,7 @@
 # 0020: The P3 read model is off by default; the serving gate is the P2 floors gate plus the conflict model
 
 - **Status:** Accepted (the owner, 2026-10-25, MEM2-1 comments 22:24 and 22:59, after B-E1); **MEM2-171 parked as an experiment**
+- **See also:** [0038](0038-p3-read-model-removed.md) removed the read model (point 2 below no longer holds).
 - **Date:** 2026-10-25 · **Task:** MEM2-183 · **By:** Core (Harness) on the owner's decision
 
 ## Context

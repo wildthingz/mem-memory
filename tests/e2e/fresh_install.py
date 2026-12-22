@@ -23,6 +23,7 @@ import hashlib
 import os
 import resource
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -34,6 +35,9 @@ HOME = WORK / "home"
 STATE = WORK / "state"
 BIN = WORK / "bin"
 SCRATCH = Path(os.environ.get("MEM_TEST_SCRATCH_ROOT") or WORK).resolve()
+with socket.socket() as _s:  # a mem serve of the person's own may hold the default port
+    _s.bind(("127.0.0.1", 0))
+    PORT = ("--port", str(_s.getsockname()[1]))
 LIMIT_MB = int(os.environ.get("MEM_TEST_SCRATCH_LIMIT_MB") or 1024)
 
 SYSTEMCTL = """#!/bin/sh
@@ -41,7 +45,7 @@ SYSTEMCTL = """#!/bin/sh
 S="$FAKE_STATE/units"; mkdir -p "$S"
 shift  # --user
 cmd="$1"; shift
-unit="${*##* }"
+for unit; do :; done  # the last argument
 case "$cmd" in
   show-environment|daemon-reload) exit 0 ;;
   enable) touch "$S/$unit.enabled"; [ "$1" = "--now" ] && touch "$S/$unit.active"; exit 0 ;;
@@ -265,8 +269,6 @@ def check() -> None:
     fake_machine()
     guard("faking the machine")
     block_network()
-    import socket
-
     try:
         socket.create_connection(("192.0.2.1", 80), timeout=1)
         fail("the network block does not hold")
@@ -274,7 +276,7 @@ def check() -> None:
         if "no network in this test" not in str(err):
             fail(f"the network block does not hold: {err}")
 
-    code, out = mem("setup", "--yes")
+    code, out = mem("setup", "--yes", *PORT)
     if code != 0 or "self-test: PASS" not in out:
         fail("`mem setup --yes` did not succeed with a passing self-test")
     if "nothing to do" not in mem("setup", "--yes")[1]:

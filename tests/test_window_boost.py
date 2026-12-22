@@ -33,7 +33,7 @@ BOOST = {"delta": 1.0, "slack": 0.1}
 
 
 def _store(path, *, boost=None, list_mode=False, tau=0.5):
-    read_cfg = {"conflict_guard": False, "p3_model": False}
+    read_cfg = {"conflict_guard": False}
     if list_mode:
         read_cfg["list_mode"] = True
     if boost is not None:

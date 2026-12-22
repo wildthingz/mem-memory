@@ -2,7 +2,7 @@
 
 - **Status:** Accepted, **adopted in Round 9 (the owner, 2026-10-28): `read.list_mode` default `true` since MEM2-261** (final config F1 + F2+F3; tau_list from the gate's `list_model`, the host's 9c gate). Was: proposed, OFF by default.
 - **Date:** 2026-10-26 · **Task:** MEM2-193 (F2 + F3) · **By:** Core (Harness), from the owner's MEM2-1 comment of 26 Oct 02:17
-- **See also:** ADR 0030 (MEM2-268): `read.list_fill`, the round-level fill after the `tau_list` test (the fit's unit is the session; the reader needs the rounds).
+- **See also:** [0039](0039-tie-rule-list-line-skill.md) changed the instruction line; ADR 0030 (MEM2-268): `read.list_fill`, the round-level fill after the `tau_list` test (the fit's unit is the session; the reader needs the rounds).
 
 ## Context
 B-E1 (ADR 0020) puts multi-session at about 72% under the P2 gate. Multi-session questions are mostly

@@ -144,3 +144,17 @@ def test_a_store_newer_than_the_code_is_refused_not_opened(tmp_path):
         str(newer),
     )
     raw.close()
+
+
+def test_a_migration_that_fails_half_way_changes_nothing(tmp_path, monkeypatch):
+    path, real = tmp_path / "t.db", schema._migrations()
+    schema.connect(path).close()
+    n = schema.latest_version() + 1
+    broken = (n, "CREATE TABLE extra(x);\nINSERT INTO no_such_table VALUES (1);")
+    monkeypatch.setattr(schema, "_migrations", lambda: [*real, broken])
+    with pytest.raises(sqlite3.OperationalError):
+        schema.connect(path)
+    monkeypatch.setattr(schema, "_migrations", lambda: [*real, (n, "CREATE TABLE extra(x);")])
+    c = schema.connect(path)  # the fixed migration runs from the start
+    assert schema.schema_version(c) == n and "extra" in _names(c, "table")
+    c.close()

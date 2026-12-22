@@ -8,8 +8,8 @@ was not checked at its source and should be checked before you rely on it.
 
 ### LongMemEval
 
-- Used by: `bench/fixtures/lme/` (`lme_s_mini.json`, `lme_m_mini.json`: small slices of the dataset
-  for tests), the `bench/adapters/` and `bench/datasets/` code that reads the dataset, and
+- Used by: `bench/fixtures/lme/` (`lme_s_mini.json`, `lme_m_mini.json`: made-up test data in the
+  dataset's format), the `bench/adapters/` and `bench/datasets/` code that reads the dataset, and
   `bench/metrics/upstream_lme.py`, which is vendored from LongMemEval's
   `src/retrieval/eval_utils.py` (one change, described in the file).
 - Licence: MIT, "Copyright (c) 2024 Di Wu". The dataset card of `xiaowu0162/longmemeval-cleaned`
@@ -25,11 +25,16 @@ was not checked at its source and should be checked before you rely on it.
   > and associated documentation files (the "Software"), to deal in the Software without
   > restriction, including without limitation the rights to use, copy, modify, merge, publish,
   > distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
-  > Software is furnished to do so, subject to the following conditions: the above copyright notice
-  > and this permission notice shall be included in all copies or substantial portions of the
-  > Software. The Software is provided "as is", without warranty of any kind.
-
-  The full text is in the upstream repository's LICENSE file.
+  > Software is furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all copies or substantial
+  > portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+  > LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+  > EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+  > IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+  > THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - Cite the paper if you report numbers from the benchmark:
 
   ```bibtex
@@ -47,6 +52,18 @@ was not checked at its source and should be checked before you rely on it.
   (The upstream README says the paper was accepted at ICLR 2025.)
 - **Not verified:** the licences of the sources LongMemEval's own sessions were built from. The full
   dataset is not shipped here; `bench fetch` downloads it from the official location.
+
+### LoCoMo
+
+- Used by: `bench/locomo.py`, which follows the scoring of the dataset repository's `task_eval/evaluation.py` and
+  reuses its answer prompt (`task_eval/gpt_utils.py`), and `bench/datasets/locomo.py`, which downloads
+  `data/locomo10.json`. The dataset is not shipped; `bench/fixtures/locomo/locomo_mini.json` is made up.
+- Licence: **CC BY-NC 4.0** (`github.com/snap-research/locomo`, `LICENSE.txt`): attribution, **non-commercial use
+  only**. mem's MIT licence does not cover what comes from there. Leave these two files out of a commercial use.
+- Attribution: Adyasha Maharana et al., *Evaluating Very Long-Term Conversational Memory of LLM Agents*, ACL 2024,
+  arXiv 2402.17753.
+- The judge prompt in `bench/locomo.py` is the one printed in the Mem0 paper (Chhikara et al., 2025, arXiv
+  2504.19413, appendix). Its licence is **not verified**.
 
 ## Models (downloaded by you; no weights are redistributed)
 
@@ -91,6 +108,10 @@ locked versions, and, for the first four, from the project's repository on 2026-
 | typer | MIT | package metadata |
 | uvicorn | BSD-3-Clause | package metadata |
 | cryptography | Apache-2.0 or BSD-3-Clause | encrypted backups; a declared dependency; package metadata |
+| httpx2 | BSD-3-Clause | package metadata |
+| nltk | Apache-2.0 | optional `llm` extra: the stemmer of LoCoMo's F1; package metadata |
+| dateparser | BSD-3-Clause | optional `dryrun` extra; package metadata |
+| spacy, en-core-web-sm | MIT (**not verified**) | optional `nlp` extra; not checked this time |
 | anthropic | MIT (**not verified**) | optional `llm` extra, used only by paid benchmark legs; not checked this time |
 | pytest, ruff | MIT | development only; package metadata |
 

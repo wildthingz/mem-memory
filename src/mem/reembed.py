@@ -52,10 +52,11 @@ def reembed(
     return table
 
 
-def switch(path: str | Path, cfg: Config, gate: Gate) -> None:
+def switch(path: str | Path, cfg: Config, gate: Gate | None) -> None:
     """Point the store at `cfg`'s vectors and gate, atomically. Refuses a gate fitted for another
-    config, and a vec table that is missing or lacks vectors for some chunks."""
-    if gate.fingerprint_hash != cfg.fp_all():
+    config, and a vec table that is missing or lacks vectors for some chunks. None drops the
+    store's own gate: it serves on the shipped one."""
+    if gate is not None and gate.fingerprint_hash != cfg.fp_all():
         raise ValueError(f"the gate was fitted for fingerprint {gate.fingerprint_hash[:8]}, the new "
                          f"config is {cfg.fp_all()[:8]}: run mem calibrate for the new config")  # fmt: skip
     conn = schema.connect(path)
@@ -78,8 +79,11 @@ def switch(path: str | Path, cfg: Config, gate: Gate) -> None:
             raise ValueError(f"{missing} chunks have no vector in {table}: re-run mem reembed")
         conn.isolation_level = None
         conn.execute("BEGIN IMMEDIATE")
-        for key, value in (("vec_table", table), ("fingerprint", json.dumps({"embed": cfg.fp_embed()})),
-                           ("gate", gate_json(gate))):  # fmt: skip
+        conn.execute("DELETE FROM meta WHERE key = 'gate'")
+        rows = {"vec_table": table, "fingerprint": json.dumps({"embed": cfg.fp_embed()})}
+        if gate is not None:
+            rows["gate"] = gate_json(gate)
+        for key, value in rows.items():
             conn.execute("INSERT INTO meta(key, value) VALUES (?, ?)"
                          " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))  # fmt: skip
         conn.execute("COMMIT")

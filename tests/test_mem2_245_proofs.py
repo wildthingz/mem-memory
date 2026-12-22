@@ -1,5 +1,5 @@
 """MEM2-245 proofs: the round-2 re-check of MEM2-237's fixes. Each test fails on the fix tip it
-names and pins the defect; Bosmang puts it on the fix as a regression test."""
+names and pins the defect; it goes on the fix as a regression test."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def home(tmp_path) -> Path:
     return h
 
 
-# ---- N1 (bosmang/mem2-243 @ b36e27a): a Codex entry mem cannot edit stops setup, not the harness --
+# ---- N1 (mem2-243 @ b36e27a): a Codex entry mem cannot edit stops setup, not the harness --
 
 
 def test_setup_skips_a_harness_whose_entry_mem_cannot_edit_and_goes_on(home):

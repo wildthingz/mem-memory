@@ -64,6 +64,8 @@ class PinnedServe:
             cmd += ["--config", str(Path(self._config_path).resolve())]
         if self._device is not None:
             cmd += ["--device", self._device]
+        if self._dir is not None:  # not the audit log of the person's own mem serve
+            cmd += ["--audit-log", str(self._dir / "audit.jsonl")]
         return cmd
 
     def start(self) -> Self:

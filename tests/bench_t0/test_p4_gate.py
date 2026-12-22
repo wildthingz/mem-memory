@@ -352,7 +352,7 @@ def test_vault_write_server_build_fills_one_personal_store_from_the_snapshot(run
     from tests.bench_t0.test_p3_real import stub_gate
 
     backend = P3Backend(models="hash", cfg=r.cfg, loaded=(HashEmbedder(256), OverlapReranker()))
-    backend.gate = stub_gate(r.cfg)  # theta_conf + conf_model + read_model + read_guard (ADR 0018)
+    backend.gate = stub_gate(r.cfg)  # theta_conf + conf_model + read_guard (ADR 0018)
     build, info = p4_load.vault_write_server_build(backend, tar, gold, "V5k", None, {},
                                                    importer=fake_vault.run_import)  # fmt: skip
     assert info["fingerprint"] == ""  # set by the build, which runs lazily on the worker

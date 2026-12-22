@@ -86,7 +86,7 @@ def read_gate_file(path: Path, cfg):
 
     from mem.gate import Gate
 
-    gate = Gate(**json.loads(Path(path).read_text(encoding="utf-8")))
+    gate = Gate.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
     if gate.fingerprint_hash != cfg.fp_all():
         raise BackendUnavailable(f"{path}: gate fitted for fp_all {gate.fingerprint_hash[:8]}, "
                                  f"the config is {cfg.fp_all()[:8]}; re-run mem calibrate")  # fmt: skip
@@ -243,7 +243,7 @@ class OursLmeBackend:
 
     def score(self, question: dict[str, Any], haystack: Haystack) -> list[tuple[str, float]]:
         """Calibration input (architecture-v2 §3.3 step 2): `mem.calibrate.score_pool` on a fresh
-        store of this haystack, as (chunk ref, raw logit, cosine) in pool order. Needs no gate."""
+        store of this haystack, as (chunk ref, raw logit) in pool order. Needs no gate."""
         from mem import calibrate
 
         as_of = question_as_of(question["question_date"])
@@ -251,7 +251,7 @@ class OursLmeBackend:
         try:
             refs = ingest_haystack(store, question["question_id"], haystack)
             pool = calibrate.score_pool(store, question["question"], as_of)
-            return [(refs[int(i.key[1:])], i.z, i.cos, i.mcos, i.mz, i.pcos, i.pov) for i in pool]
+            return [(refs[int(i.key[1:])], i.z) for i in pool]
         finally:
             store.close()
             db.unlink(missing_ok=True)
@@ -284,10 +284,8 @@ class OursLmeBackend:
             f_ids = [cid for cid, _ in fused]
             n_pool = int(self.cfg.retrieval["pool"])
             zs = read.rerank(store, query, f_ids[:n_pool])  # the memo: recall's own logits
-            ps = read.pool_probs(store, query, f_ids[:n_pool], zs)
-            # R_q is the order recall delivers: by p under a read model, by z under a Platt gate
-            key = ps if store.read_model() is not None else zs
-            order = sorted(range(len(zs)), key=lambda i: (-key[i], i))
+            ps = [store.gate.p(z) for z in zs]
+            order = sorted(range(len(zs)), key=lambda i: (-zs[i], i))
             r_ids = [f_ids[i] for i in order] + f_ids[n_pool:]
             legs: dict[str, list[str]] = {}
             if want_legs:

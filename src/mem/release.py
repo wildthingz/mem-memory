@@ -53,6 +53,15 @@ def public_files(root: Path) -> Iterator[Path]:
     yield from sorted(out)
 
 
+# The words the public-clean test looks for. It names what is private, so it stays out of the copy.
+DENYLIST = "deliverables/denylist.txt"
+
+
+def read_denylist(path: Path) -> list[bytes]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [w.strip().lower().encode() for w in lines if w.strip() and not w.startswith("#")]
+
+
 COMMIT_MESSAGE = "Initial public release"
 IDENTITY = ("-c", "user.name=mem", "-c", "user.email=mem@localhost")
 
@@ -93,12 +102,16 @@ def _prune(target: Path) -> None:
         ledger.write_bytes(b"")
 
 
-def _public_clean(target: Path) -> None:
-    """The public-clean test, run inside the copy against the copy's own list."""
+def _public_clean(target: Path, repo: Path) -> None:
+    """The public-clean test, run inside the copy against `repo`'s private word list."""
+    words = repo / DENYLIST
+    if not words.is_file() or not read_denylist(words):
+        raise MemError(f"public-clean: no words in {words}, so nothing would be checked")
     test = target / "tests" / "test_public_clean.py"
     if not test.exists():
         raise MemError("public-clean: tests/test_public_clean.py is not in the copy")
-    env = {**os.environ, "PYTHONPATH": str(target / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**os.environ, "PYTHONPATH": str(target / "src"), "PYTHONDONTWRITEBYTECODE": "1",
+           "MEM_DENYLIST": str(words.resolve())}  # fmt: skip
     done = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(target),
          str(test)], cwd=target, env=env, capture_output=True, text=True, check=False)  # fmt: skip
@@ -124,7 +137,7 @@ def export(target: Path, repo: Path = REPO, ref: str = "HEAD") -> int:
     try:
         _extract_head(repo, ref, target)
         _prune(target)
-        _public_clean(target)
+        _public_clean(target, repo)
         for stray in (*target.rglob("__pycache__"), *target.rglob(".pytest_cache")):
             shutil.rmtree(stray, ignore_errors=True)
         _run(["git", "init", "-q", "-b", "main"], cwd=target)

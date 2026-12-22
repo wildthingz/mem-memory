@@ -26,7 +26,6 @@ from bench.synth.run import SynSetup
 from mem.confmodel import ConfModel
 from mem.gate import Gate
 from mem.readguard import ReadGuard
-from mem.readmodel import ReadModel
 from mem.testing import HashEmbedder, OverlapReranker, stub_conf_model
 from tests.bench_t0.fake_serve import list_tools
 
@@ -34,14 +33,13 @@ STUB_THETA_READ = 2.5  # OverlapReranker logit 6·overlap − 3: a pair needs > 
 
 
 def stub_gate(cfg, theta_read: float | None = STUB_THETA_READ) -> Gate:
-    """The stub-model gate of tests/helpers.py (p = σ(z), keep p ≥ .5, no gap rule) with a θ_conf,
-    the stub read model and (ADR 0018) a read_guard at `theta_read` (None: no guard)."""
-    rm = ReadModel.build(["rerank"], [1.0], 0.0)  # p = σ(z): the same numbers as the Platt stub
+    """The stub-model gate of tests/helpers.py (p = σ(z), keep p ≥ .5, no gap rule) with a θ_conf
+    and (ADR 0018) a read_guard at `theta_read` (None: no guard)."""
     cm = stub_conf_model()
     rg = None if theta_read is None else ReadGuard.build(
         theta_read, ConfModel.from_dict(cm).fingerprint()).to_dict()  # fmt: skip
     return Gate(1.0, 0.0, 0.5, 0.5, 0.0, theta_conf=0.5, conf_model=cm, fit_id="t0-stub",
-                fingerprint_hash=cfg.fp_all(), read_model=rm.to_dict(), read_guard=rg)  # fmt: skip
+                fingerprint_hash=cfg.fp_all(), read_guard=rg)  # fmt: skip
 
 
 @pytest.fixture

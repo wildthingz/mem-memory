@@ -8,7 +8,7 @@ import pytest
 
 from mem import catalog, config, doctor, reembed, schema, serve
 from mem.calibrate import fit_platt
-from mem.gate import Gate, write_gate
+from mem.gate import Gate, gate_json, write_gate
 from mem.store import Store, doc_text
 from mem.testing import HashEmbedder
 
@@ -375,3 +375,23 @@ def test_round_9_f_score_sanity_feeds_the_cards_documents_and_checks_its_numbers
     assert card["query"] == CARD_QUERY and card["docs"] == CARD_DOCS
     assert card["expect"] == [6.4375, -14.375] and card["tol"] == 1.0
     assert sec.index("QWEN_CARD = ") < sec.index("r9_gate f-rr4b")  # sanity first, then the rerun
+
+
+def test_switch_refuses_while_serve_holds_the_store(tmp_path):
+    from typer.testing import CliRunner
+
+    from mem import serve
+    from mem.cli import app
+    from mem.store import Store
+    from mem.testing import HashEmbedder
+
+    db = tmp_path / "p.db"
+    Store.open(db, HashEmbedder(), scope="personal").close()
+    cfg = config.stub_config(config.default_config())
+    gate = tmp_path / "gate.json"
+    gate.write_text(gate_json(Gate(platt_a=1.0, platt_b=0.0, tau_keep=0.5, tau_high=0.9, gap=0.0,
+                                   fingerprint_hash=cfg.fp_all(), fit_id="t")))  # fmt: skip
+    args = ["switch", "--store", f"personal={db}", "--gate", str(gate), "--embedder", "hash"]
+    with serve.store_locks([db]):
+        r = CliRunner().invoke(app, args)
+        assert r.exit_code == 1 and "in use by" in r.output, r.output

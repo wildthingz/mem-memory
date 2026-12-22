@@ -319,7 +319,9 @@ def test_models_routes_stay_local_on_the_tailnet_bind():
     from mem.testing import OverlapReranker
 
     host = ModelHost(HashEmbedder(256), OverlapReranker(), stub_config())
-    c = TestClient(build_app({}, models=host), client=("100.64.0.9", 5000))
+    c = TestClient(
+        build_app({}, models=host), client=("100.64.0.9", 5000), base_url="http://127.0.0.1:8765"
+    )
     assert c.get("/models").status_code == 403
 
 

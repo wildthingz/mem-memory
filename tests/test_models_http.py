@@ -19,6 +19,7 @@ from mem.store import Store
 from mem.testing import HashEmbedder, OverlapReranker
 
 STUB = stub_config()
+LOCAL = "http://127.0.0.1:8765"  # /models answers loopback names only
 
 
 def _post(port, path, body):
@@ -64,7 +65,7 @@ def test_embed_and_rerank_return_what_the_models_return_in_process(models_serve)
 )
 def test_bad_bodies_are_400_with_a_reason(path, body, msg):
     client = TestClient(build_app({}, models=models_http.ModelHost(HashEmbedder(256),
-                        OverlapReranker(), STUB)), client=("127.0.0.1", 5000))  # fmt: skip
+                        OverlapReranker(), STUB)), client=("127.0.0.1", 5000), base_url=LOCAL)  # fmt: skip
     r = client.post(path, json=body)
     assert r.status_code == 400 and msg in r.json()["error"]
     assert client.post(path, content=b"{not json").status_code == 400
@@ -72,11 +73,24 @@ def test_bad_bodies_are_400_with_a_reason(path, body, msg):
 
 def test_non_loopback_clients_are_refused():
     host = models_http.ModelHost(HashEmbedder(256), OverlapReranker(), STUB)
-    tailnet = TestClient(build_app({}, models=host), client=("100.64.0.7", 5000))
+    tailnet = TestClient(build_app({}, models=host), client=("100.64.0.7", 5000), base_url=LOCAL)
     assert tailnet.get("/models").status_code == 403
     assert tailnet.post("/models/rerank", json={"query": "q", "docs": []}).status_code == 403
-    local = TestClient(build_app({}, models=host), client=("::1", 5000))
+    local = TestClient(build_app({}, models=host), client=("::1", 5000), base_url=LOCAL)
     assert local.get("/models").status_code == 200
+
+
+def test_a_web_page_cannot_reach_the_models_and_a_huge_body_is_refused(monkeypatch):
+    """DNS rebinding: the page's own host name resolves to 127.0.0.1, so the peer is loopback."""
+    host = models_http.ModelHost(HashEmbedder(256), OverlapReranker(), STUB)
+    app = build_app({}, models=host)
+    local = TestClient(app, client=("127.0.0.1", 5000), base_url=LOCAL)
+    rebound = TestClient(app, client=("127.0.0.1", 5000), base_url="http://evil.example:8765")
+    assert rebound.get("/models").status_code == 421
+    assert local.get("/models", headers={"Origin": "https://evil.example"}).status_code == 403
+    monkeypatch.setattr(models_http, "MAX_BODY", 64)
+    r = local.post("/models/rerank", json={"query": "q" * 100, "docs": []})
+    assert r.status_code == 400 and "64 bytes" in r.json()["error"]
 
 
 # ---- the client --------------------------------------------------------------------------------

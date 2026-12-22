@@ -156,7 +156,7 @@ feature unless a section says so; the date is the version.
 Custom connectors on claude.ai reach MCP servers from Anthropic's cloud, so the server needs an internet-reachable HTTPS
 URL. That breaks the rule that mem runs locally and is not exposed. There is no config writer and no snippet. Use Claude
 Desktop with the local stdio server, or Claude Code. (Exposing the server with Tailscale Funnel would work and is
-a decision for you, not a default; see ADR 0018.)
+a decision for you, not a default: [multi-machine.md](multi-machine.md#optional-a-claudeai-connector) says how.)
 
 **Docs:** <https://modelcontextprotocol.io/docs/develop/connect-remote-servers> (checked 2026-10-26).
 

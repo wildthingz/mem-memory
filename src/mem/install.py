@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -75,18 +76,19 @@ class SystemRunner:
         return doctor.check_device(device)
 
     def missing_models(self) -> list[str]:
-        return [c.name for c in doctor.check_models() if c.status != "ok"]
+        from mem import setup_cmd
+
+        cfg = setup_cmd._config(Paths.here())
+        return [c.name for c in doctor.check_models(cfg) if c.status != "ok"]
 
     def fetch_models(self) -> list[doctor.Check]:
         from mem import setup_cmd
 
-        return setup_cmd.fetch_models(print)
+        return setup_cmd.fetch_models(print, cfg=setup_cmd._config(Paths.here()))
 
     # ---- what `mem setup` asks beyond `mem install` ----
 
     def port_free(self, port: int) -> bool:
-        import socket
-
         with socket.socket() as sock:
             return sock.connect_ex(("127.0.0.1", port)) != 0
 
@@ -225,18 +227,63 @@ def _q(arg: str) -> str:
     return arg if arg and not any(c.isspace() or c in "\"'\\%$" for c in arg) else shlex.quote(arg)
 
 
+def unit_flags(paths: Paths) -> list[tuple[str, ...]]:
+    """The `mem serve` options in the installed unit's ExecStart, each with its value if it has one."""
+    try:
+        text = paths.unit.read_text(encoding="utf-8").replace("\\\n", " ")
+    except FileNotFoundError:
+        return []
+    line = next((ln for ln in text.splitlines() if ln.startswith("ExecStart=")), "")
+    words = shlex.split(line.removeprefix("ExecStart="))
+    out: list[tuple[str, ...]] = []
+    for word in words[words.index("serve") + 1 :] if "serve" in words else []:
+        if word.startswith("--"):
+            out.append(tuple(word.split("=", 1)))
+        elif out:
+            out[-1] += (word,)
+    return out
+
+
+def unit_option(paths: Paths, flag: str) -> str | None:
+    return next((f[1] for f in unit_flags(paths) if f[0] == flag and len(f) > 1), None)
+
+
+def port_and_label(paths: Paths, port: int | None, label: str | None) -> tuple[int, str]:
+    """The port and host label to use: the ones asked for, else the installed unit's, else the
+    defaults."""
+    return (port or int(unit_option(paths, "--port") or serve.DEFAULT_PORT),
+            label or unit_option(paths, "--host-label") or default_label(socket.gethostname()))  # fmt: skip
+
+
+def _flag_key(flag: tuple[str, ...]) -> tuple[str, ...]:
+    """What makes two options the same one: the name, plus the store or host where it repeats."""
+    if flag[0] in ("--store", "--allow-host") and len(flag) > 1:
+        return (flag[0], flag[1].split("=", 1)[0])
+    return flag[:1]
+
+
+def _serve_flags(paths: Paths, opts: Options) -> list[tuple[str, ...]]:
+    """The unit's `mem serve` options: this module's own, then whatever the user edited into the
+    unit (`--tls`, `--allow-host`, more stores, another path), which wins. The port, label and
+    `--allow-cpu` come from `opts`."""
+    flags = [("--http",), ("--host", "127.0.0.1"), ("--port", str(opts.port)),
+             ("--host-label", opts.host_label), ("--config", str(paths.config_file)),
+             ("--token-file", str(paths.tokens)),
+             *(("--store", f"{n}={p}") for n, p in paths.stores().items())]  # fmt: skip
+    kept = {_flag_key(f): f for f in unit_flags(paths)
+            if f[0] not in ("--port", "--host-label", "--allow-cpu")}  # fmt: skip
+    return [kept.pop(_flag_key(f), f) for f in flags] + list(kept.values())
+
+
 def render_unit(template: str, paths: Paths, opts: Options, uv: str, mem: str | None = None) -> str:
     """deploy/mem.service for this machine: the repo as working dir, uv's absolute path, the
     config, token file and stores spelled out. Loopback HTTP with a bearer token; no `--tls` (that
     needs `tailscale serve`, docs/multi-machine.md). Without a checkout (`uv tool install`) it runs
     the installed `mem` binary from the home directory; that install needs the `models` extra."""
-    serve_args = ["serve", "--http", "--host", "127.0.0.1", "--port", str(opts.port),
-                  "--host-label", opts.host_label, "--config", str(paths.config_file),
-                  "--token-file", str(paths.tokens)]  # fmt: skip
+    serve_args = ["serve", *(word for flag in _serve_flags(paths, opts) for word in flag)]
     cmd = (
         [uv, "run", "--extra", "models", "mem", *serve_args] if mem is None else [mem, *serve_args]
     )
-    cmd += [arg for n, p in paths.stores().items() for arg in ("--store", f"{n}={p}")]
     if opts.allow_cpu:
         cmd.append("--allow-cpu")
     path = list(dict.fromkeys([str(Path(uv).parent), *([str(Path(mem).parent)] if mem else []),
@@ -343,7 +390,8 @@ def plan_install(run: Runner, paths: Paths, opts: Options) -> Plan:
     if not opts.mcp:
         plan.fine("mcp", "--no-mcp: the Claude Code plugin brings the MCP servers and the skill")
         return plan
-    _plan_mcp(run, paths, opts, plan, replace=new_token)
+    moved = unit_option(paths, "--port") not in (None, str(opts.port))
+    _plan_mcp(run, paths, opts, plan, replace=new_token or moved)
     source = _skill_files(paths.assets / "skills" / "mem")
     if paths.skill.is_dir() and _skill_files(paths.skill) == source:
         plan.fine("skill", f"{paths.short(paths.skill)} up to date")
@@ -413,7 +461,7 @@ def _plan_mcp(run: Runner, paths: Paths, opts: Options, plan: Plan, replace: boo
             plan.fine("mcp", f"{server} registered")
             continue
         if there:
-            plan.do("mcp", f"drop {server} (it has the old token)",
+            plan.do("mcp", f"drop {server} (it has the old token or port)",
                     cmd=["claude", "mcp", "remove", "--scope", "user", server])  # fmt: skip
         base = ["claude", "mcp", "add", "--transport", "http", "--scope", "user", server,
                 f"http://127.0.0.1:{opts.port}/{name}/mcp", "--header",
@@ -515,7 +563,7 @@ def _check(run: Runner, cmd: list[str]) -> None:
         raise MemError(f"`{cmd[0]} {' '.join(cmd[1:4])} …` exited {res.code}: {res.out.strip()}")
 
 
-def preconditions(run: Runner, opts: Options) -> tuple[list[str], list[str]]:
+def preconditions(run: Runner, paths: Paths, opts: Options) -> tuple[list[str], list[str]]:
     """(lines to show, problems that stop the install)."""
     shown, problems = [], []
     if not opts.uninstall:
@@ -526,13 +574,16 @@ def preconditions(run: Runner, opts: Options) -> tuple[list[str], list[str]]:
             shown.append(f"[warn] gpu: {gpu.detail}; --allow-cpu: serving on the CPU")
         else:
             problems.append(f"gpu: {gpu.detail}. Tests and CI only: pass --allow-cpu")
-    tools = ["systemctl", *(["claude"] if opts.mcp else []), *([] if opts.uninstall else ["uv"])]
+    tools = [] if opts.uninstall else ["systemctl", "uv"]
+    if opts.uninstall and paths.unit.exists():  # a machine that only has remotes runs no service
+        tools = ["systemctl"]
+    tools += ["claude"] if opts.mcp else []
     found = {t: run.which(t) for t in tools}
     for tool, where in found.items():
         if where is None:
             hint = " (install Claude Code, or pass --no-mcp)" if tool == "claude" else ""
             problems.append(f"{tool}: not on PATH{hint}")
-    if all(found.values()):
+    if found and all(found.values()):
         shown.append("[ok  ] tools: " + ", ".join(f"{t} {w}" for t, w in found.items()))
     return shown, problems
 
@@ -549,7 +600,7 @@ def main(opts: Options, run: Runner, paths: Paths, echo: Callable[[str], None] =
     """Install (or with `opts.uninstall`, undo) mem; 0 when done, 1 when refused or failed."""
     verb = "uninstall" if opts.uninstall else "install"
     echo(f"mem {verb}" + (" (dry run: nothing is changed)" if opts.dry_run else ""))
-    shown, problems = preconditions(run, opts)
+    shown, problems = preconditions(run, paths, opts)
     for line in shown:
         echo(line)
     for line in problems:

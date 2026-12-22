@@ -46,3 +46,53 @@ def test_import_with_the_pinned_models_needs_a_running_serve(tmp_path, free_port
     assert result.exit_code == 1
     assert "Nothing was imported" in result.output
     assert not (tmp_path / "p.db").exists()
+
+
+def test_another_vault_or_an_empty_folder_does_not_delete_the_imported_notes(tmp_path):
+    vault = make_vault(tmp_path)
+    CliRunner().invoke(app, _args(tmp_path, vault))
+    empty = tmp_path / "unmounted"
+    empty.mkdir()
+    for wrong in (empty, vault / "personal"):
+        result = CliRunner().invoke(app, _args(tmp_path, wrong))
+        assert result.exit_code == 1 and "--allow-deletes" in result.output, result.output
+    again = CliRunner().invoke(app, _args(tmp_path, vault))
+    assert "deleted 0  restored 0  unchanged 10" in again.output, again.output
+    gone = CliRunner().invoke(app, _args(tmp_path, empty, "--allow-deletes"))
+    assert gone.exit_code == 0 and "deleted 10" in gone.output, gone.output
+
+
+def test_a_note_moved_to_a_store_that_is_not_open_stops_the_import(tmp_path):
+    vault = make_vault(tmp_path)
+    CliRunner().invoke(app, _args(tmp_path, vault))
+    before = _refs(tmp_path / "p.db")
+    config = tmp_path / "c.yaml"
+    config.write_text("vault:\n  routes:\n    personal: research\n")
+    result = CliRunner().invoke(app, [*_args(tmp_path, vault), "--config", str(config)])
+    assert result.exit_code == 1 and "--store research=" in result.output, result.output
+    assert _refs(tmp_path / "p.db") == before
+
+
+def test_a_link_prefers_the_whole_path_then_the_shortest_tail():
+    from mem.importer import _Resolver
+
+    r = _Resolver(["deep/er/Atlas.md", "x/Atlas.md", "Atlas.md", "img/a.png"], ["old/Gone.md"])
+    assert r.resolve("Atlas") == ("path", "Atlas.md")
+    assert r.resolve("er/atlas.md") == ("path", "deep/er/Atlas.md")
+    assert r.resolve("a.png") == ("path", "img/a.png")
+    assert r.resolve("Gone") == ("path", "old/Gone.md")
+    assert r.resolve("Nowhere") == ("topic", "nowhere")
+
+
+def test_a_note_that_fails_half_way_leaves_nothing_behind(tmp_path, monkeypatch):
+    from mem import importer
+
+    def fail(*a, **k):
+        raise RuntimeError("disk full")
+
+    vault = make_vault(tmp_path)
+    monkeypatch.setattr(
+        importer, "_reconcile_edges", fail
+    )  # the node and its chunks are written by now
+    assert CliRunner().invoke(app, _args(tmp_path, vault)).exit_code != 0
+    assert _refs(tmp_path / "p.db") == _refs(tmp_path / "w.db") == set()

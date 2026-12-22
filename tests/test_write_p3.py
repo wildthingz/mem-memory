@@ -5,6 +5,7 @@ import threading
 
 import pytest
 
+from mem import write
 from mem.common import MemError
 from mem.gate import Gate, read_gate, write_gate
 from mem.store import Store
@@ -457,3 +458,27 @@ def test_switch_on_explicitly_is_the_adr_0027_rule(make_store):
     juniper = _entity(s, "Juniper", "place")
     r = _rem(s, "The offsite is in Juniper.", ["new:topic:Juniper"])
     assert r["status"] == "needs_choice" and r["candidates"] == [f"e{juniper} · place · Juniper"]
+
+
+def test_a_name_that_differs_only_in_its_number_is_another_subject(make_store):
+    s = make_store()
+    s.remember(text="Runs in production.", type="fact", about=["new:thing:Postgres 15"])
+    from mem import resolve
+
+    assert not isinstance(resolve.lookup(s, "Postgres 16"), int)
+    assert isinstance(resolve.lookup(s, "Postgress 15"), int)  # a typo still resolves
+
+
+def test_facts_are_limited_and_never_empty(store):
+    for facts in (["ok", " "], ["f"] * (write.MAX_FACTS + 1)):
+        with pytest.raises(MemError, match="facts"):
+            _rem(store, "Ana likes tea.", ["new:person:Ana"], facts=facts)
+
+
+def test_an_older_row_with_the_same_text_is_not_offered_as_a_conflict(cstore):
+    x = "Alice weekly 1:1s with Ana are on Mondays."
+    old = _rem(cstore, x, ["new:person:Ana"], as_of="2026-06-03")
+    mid = _rem(cstore, "Alice weekly 1:1s with Ana are on Thursdays.", ["Ana"], as_of="2026-07-01",
+               supersedes=old["id"])  # fmt: skip
+    again = _rem(cstore, x, ["Ana"], as_of="2026-08-01")
+    assert [c["id"] for c in again["possible_conflicts"]] == [mid["id"]]

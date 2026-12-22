@@ -1,4 +1,4 @@
-"""MEM2-47 review proofs for the P6 step (bosmang/p6-tools + bosmang/p6-bench). Each test is red
+"""MEM2-47 review proofs for the P6 step (p6-tools + p6-bench). Each test is red
 on the reviewed tip and states one finding; it passes once the finding is fixed."""
 
 from __future__ import annotations

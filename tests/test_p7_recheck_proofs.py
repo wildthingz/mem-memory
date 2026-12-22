@@ -9,7 +9,7 @@ first-hand, and only then that the quarantined row skips detection: it fails und
 
 F13 (new, minor): the widened `override` pattern of the MEM2-109 F8 fix has an alternative with
 no noun anchor (`forget (everything|anything|whatever) (before|earlier|...)`), so first-hand
-memories that address nobody are quarantined. Fails on bosmang/mem2-109 82540d1.
+memories that address nobody are quarantined. Fails on mem2-109 82540d1.
 """
 
 import pytest

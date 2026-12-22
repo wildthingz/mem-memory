@@ -10,10 +10,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mem import catalog, shipped
-from mem.common import MemError
+from mem.common import MemError, read_only_uri
 from mem.config import Config, default_config
-from mem.gate import read_gate
+from mem.gate import config_problems, read_gate
+from mem.models_http import serve_listening
 from mem.pins import EMBEDDER, Pin, fp_embed, snapshot_dir
+from mem.serve import DEFAULT_PORT
 
 Downloader = Callable[[str, str], str]
 
@@ -48,7 +50,7 @@ def check_sqlite_vec() -> Check:
     return Check("sqlite-vec", "ok", f"vec {vec}, fts5 ok, sqlite {sqlite3.sqlite_version}")
 
 
-MIN_FREE_VRAM_GIB = 4.0
+MIN_FREE_VRAM_GIB = 6.0  # what `mem serve` holds once the default models are loaded
 
 
 def cpu_reason(device: str) -> str | None:
@@ -66,7 +68,7 @@ def cpu_reason(device: str) -> str | None:
 
 
 def check_device(device: str = "cuda") -> Check:
-    """Every doctor run is a serving-host check: CPU, or under 4 GB free VRAM, is a fail."""
+    """Every doctor run is a serving-host check: CPU, or too little free VRAM, is a fail."""
     why = cpu_reason(device)
     if why:
         return Check("device", "fail", f"{why}: mem serves only on an NVIDIA GPU (CUDA)")
@@ -75,6 +77,8 @@ def check_device(device: str = "cuda") -> Check:
     props = torch.cuda.get_device_properties(0)
     free, _total = torch.cuda.mem_get_info(0)
     detail = f"cuda: {props.name}, {free / 2**30:.1f} GiB free of {props.total_memory / 2**30:.1f}"
+    if serve_listening(DEFAULT_PORT):  # its models are what fills the card
+        return Check("device", "ok", f"{detail}; mem serve is running")
     if free / 2**30 < MIN_FREE_VRAM_GIB:
         return Check("device", "fail", f"{detail}; need >= {MIN_FREE_VRAM_GIB:g} GiB free VRAM")
     return Check("device", "ok", detail)
@@ -138,10 +142,18 @@ def check_models(cfg: Config | None = None) -> list[Check]:
 VRAM_BUDGET_GIB = 12.0  # the work machine's GPU (ADR 0025): the serving set must fit under it
 
 
+def _card_gib() -> float | None:
+    if cpu_reason("cuda"):
+        return None
+    import torch
+
+    return torch.cuda.get_device_properties(0).total_memory / 2**30
+
+
 def check_vram(cfg: Config) -> Check:
     """The VRAM the configured serving set needs (weights at the section's dtype + activations +
     the process's CUDA context and allocator overhead, `catalog.vram_parts`), a fail over 12 GiB.
-    An estimate: the overhead is fitted to one measured peak (the default set, p3-gate.md Round 9 F)."""
+    An estimate: the overhead is fitted to one measured peak (the default set, ADR 0025)."""
     parts = catalog.vram_parts(cfg)
     need = sum(g for _, g in parts)
     detail = (f"serving set needs ~{need:.1f} GiB ("
@@ -149,6 +161,8 @@ def check_vram(cfg: Config) -> Check:
               + f"), budget {VRAM_BUDGET_GIB:g} GiB")  # fmt: skip
     if need > VRAM_BUDGET_GIB:
         return Check("vram budget", "fail", f"{detail}: lower models.rerank_batch_size or retrieval.pool, or pick smaller models")  # fmt: skip
+    if (card := _card_gib()) is not None and need > card:
+        return Check("vram budget", "warn", f"{detail}; this GPU has {card:.1f} GiB, so a large query may run out of memory: lower models.rerank_batch_size")  # fmt: skip
     return Check("vram budget", "ok", detail)
 
 
@@ -168,7 +182,7 @@ def check_schema(db: Path) -> Check:
     if not db.exists():
         return Check(f"schema {db.name}", "warn", "store does not exist yet")
     try:
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        con = sqlite3.connect(read_only_uri(db), uri=True)
         try:
             row = con.execute("select value from meta where key='schema_version'").fetchone()
         finally:
@@ -205,7 +219,7 @@ def check_gate(stores: list[Path], cfg: Config) -> list[Check]:
         con, gate, store = None, None, path.stem
         if path.exists():
             try:
-                con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+                con = sqlite3.connect(read_only_uri(path), uri=True)
                 store = _store_name(path, con)
                 gate = read_gate(con)
             except (sqlite3.Error, ValueError) as err:
@@ -214,11 +228,17 @@ def check_gate(stores: list[Path], cfg: Config) -> list[Check]:
             finally:
                 if con is not None:
                     con.close()
-        fix = shipped.calibrate_fix(store, path)
+        fix = shipped.calibrate_fix(cfg, store, path)
         if gate is not None:
             if gate.fingerprint_hash == cfg.fp_all():
+                label = f"local gate {gate.fit_id or 'unnamed'}"
+                why = config_problems(gate, cfg)
+                back = (f". Or go back to the shipped gate: `mem switch --store {store}={path}`"
+                        if ship is not None and ship.gate.fingerprint_hash == cfg.fp_all() else "")  # fmt: skip
                 out.append(
-                    Check(name, "ok", f"local gate {gate.fit_id or 'unnamed'} fits the config")
+                    Check(name, "fail", f"{label}: {'; '.join(why)}{back}")
+                    if why
+                    else Check(name, "ok", f"{label} fits the config")
                 )
             else:
                 out.append(
@@ -289,7 +309,11 @@ def check_at_rest(
             return Check("at-rest", "ok", f"{path} on dm-crypt ({device})")
         problem = f"{path} is NOT encrypted at rest ({device}, {fstype})"
     if not required:
-        return Check("at-rest", "warn", f"{problem}: deferred (owner's backlog); see p7-backup.md")
+        return Check(
+            "at-rest",
+            "warn",
+            f"{problem}: {RUNBOOK}. `security.at_rest_required: true` in config.yaml makes this a failure",
+        )
     if allow_unencrypted:
         return Check("at-rest", "warn", f"{problem}; opted out ({OPT_OUT}), test machines only")
     return Check("at-rest", "fail", f"{problem}: {RUNBOOK}, or {OPT_OUT} on a test machine")

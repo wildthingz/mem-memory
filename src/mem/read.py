@@ -17,10 +17,9 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-import numpy as np
 import sqlite_vec
 
-from mem import aggcue, guard, listmode, reldates, splitq, subjectmask, window
+from mem import aggcue, chain, guard, listmode, reldates, splitq, window
 from mem.common import (
     PREFIX,
     MemError,
@@ -37,8 +36,8 @@ from mem.sessionvec import session_leg
 if TYPE_CHECKING:
     from mem.store import Store
 
-__all__ = ["build_allowed", "candidate_pool", "estimate_tokens", "fts_leg", "get", "pool_cosines",
-           "pool_from_legs", "pool_probs", "recall", "rerank", "rrf", "session_leg", "vec_leg"]  # fmt: skip
+__all__ = ["build_allowed", "candidate_pool", "estimate_tokens", "fts_leg", "get",
+           "pool_from_legs", "recall", "rerank", "rrf", "session_leg", "vec_leg"]  # fmt: skip
 
 P1_TOP = 5
 RRF_K = 60
@@ -86,11 +85,11 @@ def build_allowed(
         where.append(f"n.type IN ({', '.join('?' * len(types))})")
         params += list(types)
     if since:
-        where.append("n.date >= ?")
-        params.append(since[:10])
+        where.append("n.valid_from >= ?")
+        params.append(since)
     if until:
-        where.append("n.date <= ?")
-        params.append(until[:10])
+        where.append("n.valid_from <= ?")
+        params.append(until)
     if about_ids:
         marks = ", ".join("?" * len(about_ids))
         where.append(
@@ -328,7 +327,7 @@ def candidate_pool(
     scoped = {"about_ids": about_ids} if about_ids else {}
     build_allowed(
         conn, t, kinds=kinds, types=type, since=since and normalize_ts(since, store.tz),
-        until=until and normalize_ts(until, store.tz), **scoped,
+        until=until and normalize_as_of(until, store.tz), **scoped,
     )  # fmt: skip
     t0 = _lap(timings, "eligible", t0)
     lexical = fts_leg(conn, query, cfg["leg_k"])
@@ -399,57 +398,17 @@ def rerank(store: Store, query: str, chunk_ids: Sequence[int]) -> list[float]:
     return [float(z) for z in store.reranker.score(query, docs)]
 
 
-def pool_cosines(store: Store, query: str, chunk_ids: Sequence[int]) -> list[float]:
-    """Cosine of the query-prompt vector and each chunk's stored document-prompt vector (the read
-    model's second signal, MEM2-155). One vec-table lookup for the pool and one dot product per
-    candidate; the query vector is the one `candidate_pool` just embedded (memoised on the store).
-    A chunk without a vector (should not happen) scores 0.0."""
-    if not chunk_ids:
-        return []
-    q = np.asarray(store.query_vector(query), dtype=np.float32)
-    marks = ", ".join("?" * len(chunk_ids))
-    vecs = {cid: np.frombuffer(blob, dtype=np.float32) for cid, blob in store.conn.execute(
-        f"SELECT chunk_id, embedding FROM {store.vec_table} WHERE chunk_id IN ({marks})",
-        list(chunk_ids))}  # fmt: skip
-    qn = float(np.linalg.norm(q))
-    out = []
-    for cid in chunk_ids:
-        v = vecs.get(cid)
-        d = float(np.linalg.norm(v)) * qn if v is not None else 0.0
-        out.append(float(np.dot(q.astype(np.float64), v.astype(np.float64))) / d if d else 0.0)
-    return out
-
-
-def pool_probs(
-    store: Store, query: str, chunk_ids: Sequence[int], zs: Sequence[float],
-    cosines: Sequence[float] | None = None, masked: dict[str, list[float]] | None = None,
-) -> list[float]:  # fmt: skip
-    """p of each pool member under the store's gate (before provenance weighting): the read model
-    (rerank, cosine, gap) when `read.p3_model` is on, else the Platt logit. `cosines` may be passed when
-    the caller already has them (the records carry them)."""
-    gate = store.gate
-    assert gate is not None
-    rm = store.read_model()
-    if rm is None:
-        return [gate.platt(z) for z in zs]
-    if masked is None and rm.masked_features:  # same function as at fit time (score_pool)
-        masked = subjectmask.pool_masked(store, query, chunk_ids, rm.masked_features)
-    cos = cosines if cosines is not None else pool_cosines(store, query, chunk_ids)
-    return gate.probs(zs, cos, masked)
-
-
 def _recall_p1(
     store: Store, pool: list[tuple[int, float]], dropped: list[str], limit: int, budget: int
 ) -> tuple[ToolResult, dict[str, Any]]:
     """The P1 slice (no reranker): RRF top 5 under an `uncalibrated` header (§3.2 P1 note)."""
-    conn = store.conn
     rows, seen = [], set()
     header = lambda n: f"{n} results (of {len(pool)} checked) · {store.scope} · {HEADER_SUFFIX}"
     used = estimate_tokens(header(P1_TOP))
     for cid, score in pool:
         if len(rows) >= min(limit, P1_TOP):
             break
-        row = _row(conn, cid, score)
+        row = _row(store, cid, score)
         if row["id"] in seen:
             continue
         line = _row_line(row, f"{score:.4f}".lstrip("0"))
@@ -485,20 +444,20 @@ def _refuse_unguarded(store: Store) -> None:
 def _score_pool(
     store: Store, query: str, pool: list[tuple[int, float]], timings: dict[str, float] | None,
     wins: Sequence[window.Window] = (),
-) -> tuple[list[float], list[float] | None, list[float], list[bool]]:  # fmt: skip
+) -> tuple[list[float], list[float], list[bool]]:  # fmt: skip
     """Rerank, then p of each pool member under the gate with provenance weighting (a tool-sourced
-    row needs p ≥ τ_keep / TOOL_WEIGHT), the in-window logits boosted (ADR 0031): (raw zs, cosines
-    or None, ps, in-window flags)."""
+    row needs p ≥ τ_keep / TOOL_WEIGHT), the in-window logits boosted (ADR 0031): (raw zs, ps,
+    in-window flags)."""
     t0 = time.perf_counter()
     zs = rerank(store, query, [cid for cid, _ in pool])
     _lap(timings, "rerank", t0)
     tool = _tool_chunks(store.conn, [cid for cid, _ in pool])
     cids = [cid for cid, _ in pool]
     flags = _in_window(store, cids, wins, timings)
-    cos = pool_cosines(store, query, cids) if store.read_model() is not None else None
-    base = pool_probs(store, query, cids, _boosted(store, zs, flags), cos)
-    ps = [p * guard.weight(cid in tool) for p, cid in zip(base, cids, strict=True)]
-    return zs, cos, ps, flags
+    assert store.gate is not None
+    ps = [store.gate.p(z) * guard.weight(cid in tool)
+          for z, cid in zip(_boosted(store, zs, flags), cids, strict=True)]  # fmt: skip
+    return zs, ps, flags
 
 
 def _recall_gated(
@@ -510,9 +469,9 @@ def _recall_gated(
     With windows (ADR 0031) the gate sees the boosted p and the kept in-window rows go first."""
     assert store.gate is not None
     _refuse_unguarded(store)
-    zs, cos, ps, flags = _score_pool(store, query, pool, timings, wins)
+    zs, ps, flags = _score_pool(store, query, pool, timings, wins)
     kept, abstained = store.gate.select(ps)
-    out, logged = _render_gated(store, pool, zs, cos, ps, window.in_window_first(kept, flags),
+    out, logged = _render_gated(store, pool, zs, ps, window.in_window_first(kept, flags),
                                 abstained, dropped, limit, budget, history, timings)  # fmt: skip
     if wins:
         logged["window"] = _window_log(wins, flags)
@@ -533,26 +492,23 @@ def _recall_split(
     dropped: list[str] = []
     pool: list[tuple[int, float]] = []
     zs_all: list[float] = []
-    cos_all: list[float] | None = [] if store.read_model() is not None else None
     ps_all: list[float] = []
     groups: list[list[splitq.Kept]] = []
     for part in split.parts:
         sub, dropped = candidate_pool(store, part, t=t, timings=timings, **scope)
-        zs, cos, ps, _ = _score_pool(store, part, sub, timings)
+        zs, ps, _ = _score_pool(store, part, sub, timings)
         kept, _ = gate.select(ps)
         groups.append([_kept(conn, sub[i][0], ps[i]) for i in kept])
         pool += sub
         zs_all += zs
         ps_all += ps
-        if cos_all is not None and cos is not None:
-            cos_all += cos
     merged = splitq.merge_endpoints(groups, per_node_cap=store.retrieval["per_node_cap"],
                                     limit=limit)  # fmt: skip
     index = {cid: i for i, (cid, _) in enumerate(pool)}  # a chunk in both pools: its first slot
     order = [index[k.chunk_id] for k in merged]
     for k in merged:  # the merged p (the higher of the two) is what the row shows
         ps_all[index[k.chunk_id]] = k.p
-    out, logged = _render_gated(store, pool, zs_all, cos_all, ps_all, order, not order, dropped,
+    out, logged = _render_gated(store, pool, zs_all, ps_all, order, not order, dropped,
                                 limit, budget, history, timings)  # fmt: skip
     info = {"pattern": split.pattern, "parts": split.parts, "kept": [len(g) for g in groups]}
     out.structured["split"] = logged["split"] = info
@@ -568,29 +524,29 @@ def _kept(conn: sqlite3.Connection, chunk_id: int, p: float) -> splitq.Kept:
 
 
 def _render_gated(
-    store: Store, pool: list[tuple[int, float]], zs: list[float], cos: list[float] | None,
-    ps: list[float], kept: list[int], abstained: bool, dropped: list[str], limit: int, budget: int,
+    store: Store, pool: list[tuple[int, float]], zs: list[float], ps: list[float],
+    kept: list[int], abstained: bool, dropped: list[str], limit: int, budget: int,
     history: bool, timings: dict[str, float] | None,
 ) -> tuple[ToolResult, dict[str, Any]]:  # fmt: skip
     """Steps 7-8 on the gate's decision: `kept` indexes `pool`, in the order to deliver."""
     assert store.gate is not None
-    conn, gate = store.conn, store.gate
+    gate = store.gate
     checked = len(pool)
     if abstained:
         best = f" (best {_fmt_p(max(ps))})" if ps else ""
-        text = f"no relevant memories{best} · {store.scope}"
+        text = " · ".join([f"no relevant memories{best} · {store.scope}", *dropped])
         structured = {"rows": [], "abstained": True, "checked": checked,
                       "filters_dropped": dropped}  # fmt: skip
         return ToolResult(text, structured), {"ids": [], "p": [], "abstained": True,
                                               "checked": checked,
-                                              **_features_log(zs, cos, ps)}  # fmt: skip
+                                              **_features_log(zs, ps)}  # fmt: skip
     header = lambda n: f"{n} results (of {checked} checked) · {store.scope}"
     rows: list[tuple[dict[str, Any], str]] = []
     seen: set[str] = set()
     for i in kept:
         if len(rows) >= limit:
             break
-        row = _row(conn, pool[i][0], ps[i])
+        row = _row(store, pool[i][0], ps[i])
         if row["id"] in seen:
             continue
         row["flags"] += _flags(store, row["node_id"], history)
@@ -615,7 +571,7 @@ def _render_gated(
     structured = {"rows": out_rows, "abstained": False, "checked": checked,
                   "filters_dropped": dropped}  # fmt: skip
     logged = {"ids": [r["id"] for r in out_rows], "p": [r["p"] for r in out_rows],
-              "abstained": False, "checked": checked, **_features_log(zs, cos, ps)}  # fmt: skip
+              "abstained": False, "checked": checked, **_features_log(zs, ps)}  # fmt: skip
     if hidden:
         structured["hidden"] = hidden
         logged["hidden"] = [{"id": h["id"], "by": h["possibly_superseded_by"], "score": h["score"]}
@@ -644,9 +600,8 @@ def _recall_list(
     _lap(timings, "rerank", t0)
     tool = _tool_chunks(conn, cids)
     flags = _in_window(store, cids, wins, timings)  # ADR 0031: boosted, in-window rows first
-    cos = pool_cosines(store, query, cids) if store.read_model() is not None else None
-    base = pool_probs(store, query, cids, _boosted(store, zs, flags), cos)
-    ps = [p * guard.weight(cid in tool) for p, cid in zip(base, cids, strict=True)]
+    ps = [gate.p(z) * guard.weight(cid in tool)
+          for z, cid in zip(_boosted(store, zs, flags), cids, strict=True)]  # fmt: skip
     checked = len(pool)
     order = sorted((i for i in range(len(ps)) if ps[i] >= lm.tau_list), key=lambda i: (-ps[i], i))
     # ADR 0031 (`read.window_boost`): the matches with the in-window rows first, each part by p
@@ -662,7 +617,7 @@ def _recall_list(
     seen: set[str] = set()
     filled: set[str] = set()  # the ids the fill added (below tau_list)
     for i in order:
-        row = _row(conn, cids[i], ps[i])
+        row = _row(store, cids[i], ps[i])
         if row["id"] in seen:
             continue
         seen.add(row["id"])
@@ -681,9 +636,10 @@ def _recall_list(
             raise MemError(STALE_PAGE)
         best = f" (best {_fmt_p(max(ps))})" if ps else ""
         structured = {"rows": [], "abstained": True, "checked": checked, "filters_dropped": dropped}
-        return (ToolResult(f"no relevant memories{best} · {store.scope}", structured),
+        text = " · ".join([f"no relevant memories{best} · {store.scope}", *dropped])
+        return (ToolResult(text, structured),
                 {"ids": [], "p": [], "abstained": True, "checked": checked, "list": True,
-                 **_features_log(zs, cos, ps),
+                 **_features_log(zs, ps),
                  **({"window": _window_log(wins, flags)} if wins else {})})  # fmt: skip
     names = {nid: name for nid, name in conn.execute(
         f"SELECT id, name FROM nodes WHERE id IN ({','.join('?' * len(rows))})",
@@ -779,7 +735,7 @@ def _recall_list(
             structured["next_page"] = _page_token(k + 1, bound)
     logged = {"ids": [r["id"] for r in out_rows], "p": [r["p"] for r in out_rows],
               "abstained": False, "checked": checked, "list": True, "matches": matches,
-              **_features_log(zs, cos, ps)}  # fmt: skip
+              **_features_log(zs, ps)}  # fmt: skip
     if fill:
         logged["filled"] = structured["filled"]
     if wins:
@@ -850,15 +806,12 @@ def _guard(
     return kept, out
 
 
-def _features_log(
-    zs: Sequence[float], cos: Sequence[float] | None, ps: Sequence[float], top: int = 3
-) -> dict[str, Any]:
-    """What the read gate saw (MEM2-155): the raw logit, cosine and p of the best `top` pool
-    members by p, and the pool's z gap, so a later fit can use real store states."""
+def _features_log(zs: Sequence[float], ps: Sequence[float], top: int = 3) -> dict[str, Any]:
+    """What the read gate saw (MEM2-155): the raw logit and p of the best `top` pool members by p,
+    and the pool's z gap, so a later fit can use real store states."""
     order = sorted(range(len(ps)), key=lambda i: (-ps[i], i))[:top]
     z2 = sorted(zs, reverse=True)
-    return {"feat": [{"z": round(zs[i], 4), "cos": None if cos is None else round(cos[i], 4),
-                      "p": round(ps[i], 4)} for i in order],
+    return {"feat": [{"z": round(zs[i], 4), "p": round(ps[i], 4)} for i in order],
             "z_gap": round(z2[0] - z2[1], 4) if len(z2) > 1 else 0.0}  # fmt: skip
 
 
@@ -889,32 +842,17 @@ def _flags(store: Store, node_id: int, history: bool) -> list[str]:
 
 
 def _successor(conn: sqlite3.Connection, node_id: int) -> int | None:
-    """The next member of the node's supersession chain: the connected component of live
-    `supersedes` edges among active memories, ordered by (valid_from, recorded_at, id) (§3.1)."""
-    seen, todo = {node_id}, [node_id]
-    while todo:
-        cur = todo.pop()
-        for (other,) in conn.execute(
-            "SELECT CASE WHEN e.src = ? THEN e.dst ELSE e.src END FROM edges e"
-            " JOIN nodes n ON n.id = CASE WHEN e.src = ? THEN e.dst ELSE e.src END"
-            " WHERE e.rel = 'supersedes' AND e.removed_at IS NULL AND (e.src = ? OR e.dst = ?)"
-            " AND n.status = 'active'",
-            (cur, cur, cur, cur),
-        ):
-            if other not in seen:
-                seen.add(other)
-                todo.append(other)
-    marks = ", ".join("?" * len(seen))
-    chain = [r[0] for r in conn.execute(
-        f"SELECT id FROM nodes WHERE id IN ({marks}) ORDER BY valid_from, recorded_at, id",
-        tuple(seen))]  # fmt: skip
-    i = chain.index(node_id)
-    return chain[i + 1] if i + 1 < len(chain) else None
+    """The next member of the node's supersession chain (§3.1)."""
+    members = chain.component(conn, node_id)
+    i = members.index(node_id)
+    return members[i + 1] if i + 1 < len(members) else None
 
 
-def _row(conn: sqlite3.Connection, chunk_id: int, score: float) -> dict[str, Any]:
-    kind, nid, ntype, date, name, heading, tool, dates = conn.execute(
-        "SELECT n.kind, n.id, n.type, n.date, n.name, c.heading_path, n.tool_sourced, c.dates"
+def _row(store: Store, chunk_id: int, score: float) -> dict[str, Any]:
+    conn = store.conn
+    kind, nid, ntype, date, vfrom, name, heading, tool, dates = conn.execute(
+        "SELECT n.kind, n.id, n.type, n.date, n.valid_from, n.name, c.heading_path,"
+        " n.tool_sourced, c.dates"
         " FROM chunks c"
         " JOIN nodes n ON n.id = c.node_id WHERE c.id = ?",
         (chunk_id,),
@@ -923,7 +861,8 @@ def _row(conn: sqlite3.Connection, chunk_id: int, score: float) -> dict[str, Any
         "SELECT d.name FROM edges e JOIN nodes d ON d.id = e.dst"
         " WHERE e.src = ? AND e.rel = 'about' AND e.removed_at IS NULL ORDER BY e.id",
         (nid,))]  # fmt: skip
-    row = {"id": _display(kind, nid, chunk_id), "kind": kind, "type": ntype, "date": date,
+    row = {"id": _display(kind, nid, chunk_id), "kind": kind, "type": ntype,
+           "date": _local_date(store, vfrom) if date and vfrom else date,
            "title": _title(name, heading, kind == "memory"), "about": about,
            "p": round(score, 6), "flags": [guard.TOOL_FLAG] if tool else [],
            "node_id": nid}  # fmt: skip
@@ -950,7 +889,7 @@ def _row_line(row: dict[str, Any], p_text: str) -> str:
 
 # ---- get -----------------------------------------------------------------------------------
 
-_TOKEN = re.compile(r"^([mentc])(\d+)@(?:(\d+)|edges:(\d+))$")
+_TOKEN = re.compile(r"^([mentc])(\d{1,18})@(?:(\d{1,18})|edges:(\d{1,18}))$")
 EDGE_PAGE = 10
 
 
@@ -1154,16 +1093,20 @@ def _composite_item(
     if cont is None:
         start = edge_from or 0
         edges = conn.execute(
-            "SELECT e.rel, e.src, e.dst, n.kind, n.id, n.name, n.quarantine FROM edges e"
+            "SELECT e.rel, e.src, e.dst, n.kind, n.id, n.name, n.quarantine, n.status, n.valid_to"
+            " FROM edges e"
             " JOIN nodes n ON n.id = CASE WHEN e.src = ? THEN e.dst ELSE e.src END"
             " WHERE (e.src = ? OR e.dst = ?) AND e.removed_at IS NULL ORDER BY e.id",
             (num, num, num),
         ).fetchall()
         shown = 0
-        for rel, src, _dst, kind, nid, name, held in edges[start : start + EDGE_PAGE]:
+        for rel, src, _dst, kind, nid, name, held, status, ended in edges[
+            start : start + EDGE_PAGE
+        ]:
             line = f"{rel} → {PREFIX[kind]}{nid} · {name}" if src == num else (
                 f"{rel} ← {PREFIX[kind]}{nid} · {name}")  # fmt: skip
             line += f" · {_held_label(held)}" if held else ""
+            line += f" · {status}" if status != "active" else " · superseded" if ended else ""
             if avail < estimate_tokens(line) + MORE_RESERVE:
                 break
             parts.append(line)

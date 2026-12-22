@@ -409,6 +409,15 @@ def test_remote_is_written_to_other_harnesses_and_restored_on_uninstall(home):
     assert cfg.read_bytes() == original and run.mcp == {}
 
 
+def test_a_machine_without_systemd_can_undo_its_remote(home):
+    """Found by running docs/two-machines.md in a container: setup worked there, uninstall did not."""
+    run = SetupFake(peer={REMOTE: (GOOD, 5.0)}, tools=("claude",))
+    assert _setup(home, run, remote=REMOTE, yes=True, secret=GOOD)[0] == 0 and run.mcp
+    code, out = _setup(home, run, yes=True, uninstall=True, purge=True)
+    assert code == 0 and run.mcp == {}, out
+    assert not list((home / ".config").rglob("remote*"))
+
+
 def test_bad_code_is_a_clear_error(home):
     run = SetupFake(peer={REMOTE: (GOOD, 5.0)})
     code, out = _setup(home, run, remote=REMOTE, code="memc1_garbage", yes=True)
@@ -507,3 +516,40 @@ def test_setup_from_an_installed_wheel_uses_the_packaged_files_and_the_mem_binar
     assert "ExecStart=/opt/fake/bin/mem serve --http" in unit
     assert "uv run" not in unit and f"WorkingDirectory={home}\n" in unit
     assert (home / ".claude/skills/mem/SKILL.md").exists()
+
+
+def test_a_plain_rerun_keeps_the_installed_port_and_label(home, monkeypatch):
+    run = SetupFake()
+    monkeypatch.setattr(inst, "SystemRunner", lambda: run)
+    monkeypatch.setattr(inst.Paths, "here", classmethod(lambda c: c.for_home(home, env={})))
+    first = ["setup", "--yes", "--port", "8766", "--host-label", "box"]
+    assert CliRunner().invoke(cli.app, first).exit_code == 0
+    unit = home / ".config/systemd/user/mem.service"
+    before = unit.read_text()
+    res = CliRunner().invoke(cli.app, ["setup", "--yes"])
+    assert res.exit_code == 0 and "nothing to do" in res.output, res.output
+    assert unit.read_text() == before and "--port 8766 --host-label box" in before
+
+
+def test_remote_with_a_token_limited_to_one_store(home):
+    class Limited(SetupFake):
+        def probe(self, url, token):
+            return super().probe(url, token) if "/work/" in url else inst.Probe(403, 1.0, "")
+
+    run = Limited(peer={REMOTE: (GOOD, 5.0)})
+    code, out = _setup(home, run, remote=REMOTE, yes=True, secret=GOOD)
+    assert code == 0 and sorted(run.mcp) == ["mem-work-work"], out
+    paths = inst.Paths.for_home(home, env={})
+    assert [c.status for c in sc.check_remotes(paths, run)] == ["ok"]
+    run.calls = []
+    code, out = _setup(home, run, remote=REMOTE, yes=True, secret=GOOD)
+    assert code == 0 and "nothing to do" in out, out
+
+
+def test_remote_with_a_token_for_no_known_store_changes_nothing(home):
+    class Limited(SetupFake):
+        def probe(self, url, token):
+            return inst.Probe(403, 1.0, "")
+
+    code, out = _setup(home, run := Limited(), remote=REMOTE, yes=True, secret=GOOD)
+    assert code == 1 and run.mcp == {} and "403" in out

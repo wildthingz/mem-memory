@@ -145,15 +145,6 @@ def _p3_setup(
 
     backend = P3Backend(config_path=config, gate_path=gate_file, models=embedder, device=device,
                         serve_port=serve_port)  # fmt: skip
-    if (backend.gate is not None and backend.read.get("p3_model", False)
-            and backend.gate.read_model is None):  # fmt: skip
-        backend.close()
-        raise ValueError(
-            "read.p3_model is on but this gate file has no read_model (rerank, cosine, gap;"
-            " MEM2-155), and there is no fallback. Refit with `mem calibrate --objective p3` on"
-            " records with cosines (deliverables/runbooks/p3-gate.md §2), or set read.p3_model:"
-            " false (the default, ADR 0020)"
-        )
     if (backend.gate is not None and backend.read.get("conflict_guard", False)
             and backend.gate.needs_read_guard()):  # fmt: skip
         backend.close()
@@ -1857,28 +1848,6 @@ def merge_records_cmd(
     typer.echo(f"wrote {out}: {calibration.merge_records(paths, out)} pools")
 
 
-@app.command("read-gate-diagnose")
-def read_gate_diagnose(
-    records: Annotated[Path, typer.Argument(help="Scored pools (merge-records / syn-score-dev).")],
-    gate: Annotated[Path | None, typer.Option(help="Gate JSON to judge (Platt or read model).")] = None,
-    out: Annotated[Path | None, typer.Option(help="Write the diagnosis as JSON.")] = None,
-    examples: Annotated[int, typer.Option(help="Examples per cause.")] = 5,
-) -> None:  # fmt: skip
-    """Why current_recall_at_1 / as_of_accuracy miss (MEM2-155): per SYN dev current / as-of query,
-    gold not in the pool (eligibility / retrieval), gold ranked below first (ranking), gold first
-    but the gate abstains (the gate), or delivered first; with examples. Plus the AUROC of the top
-    logit, cosine and p for answerable vs missing-slot. Reads records only: no model, dev data."""
-    from mem import calibrate, readfit
-    from mem.gate import Gate
-
-    _, pools = calibrate.read_records(records)
-    g = Gate(**json.loads(gate.read_text(encoding="utf-8"))) if gate else None
-    d = readfit.diagnose(pools, g, examples)
-    typer.echo(readfit.format_diagnosis(d))
-    if out:
-        out.write_text(json.dumps(d, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-
-
 @app.command("package-gate")
 def package_gate(
     gate_file: Annotated[Path, typer.Argument(help="The final gate JSON (with theta_conf).")],
@@ -1950,7 +1919,7 @@ def gate_add_theta(
 def syn_fit_read_guard(
     out: Annotated[Path, typer.Option(help="Write the fit as JSON (report next to it, .txt).")],
     gate: Annotated[Path | None, typer.Option(
-        help="The P3 gate to complete: theta_conf + conf_model + read_model (gate-add-theta).")] = None,
+        help="The P3 gate to complete: theta_conf + conf_model (gate-add-theta).")] = None,
     records_out: Annotated[Path | None, typer.Option(
         help="Write the per-probe records (delivered sets, scored pairs, gold validity).")] = None,
     from_records: Annotated[Path | None, typer.Option(
@@ -1994,10 +1963,10 @@ def syn_fit_read_guard(
         typer.echo(f"UNAVAILABLE: {e}")
         raise typer.Exit(2) from e
     g = backend.gate
-    if g is None or g.theta_conf is None or g.model is None or g.read_model is None:
+    if g is None or g.theta_conf is None or g.model is None:
         backend.close()
-        typer.echo("REFUSED: the gate needs theta_conf + conf_model (bench gate-add-theta) and a"
-                   " read_model (mem calibrate --objective p3) before theta_read is fitted")  # fmt: skip
+        typer.echo("REFUSED: the gate needs theta_conf + conf_model (bench gate-add-theta)"
+                   " before theta_read is fitted")  # fmt: skip
         raise typer.Exit(2)
     records: list[dict] = []
     if from_records is not None:

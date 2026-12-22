@@ -157,9 +157,7 @@ def dev_pools(runs: Iterable[tuple[SeedRun, Any]]) -> list[Any]:
             for it in items:
                 op = inv.get(chunk_node.get(int(it.key[1:])))
                 rel = 2 if op in rel_op else 0
-                labelled.append(
-                    PoolItem(it.key, it.z, rel, it.cos, it.mcos, it.mz, it.pcos, it.pov)
-                )
+                labelled.append(PoolItem(it.key, it.z, rel))
             pools.append(QueryPool(f"syn{syn.seed}:{q['id']}", q["type"] != "missing_slot",
                                    labelled, f"syn:{q['type']}"))  # fmt: skip
     return pools

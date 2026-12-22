@@ -129,6 +129,15 @@ def test_prune_keeps_the_newest_n_per_store(tmp_path):
         "personal-20261004T030000Z.mbk", "work-20261001T030000Z.mbk"]  # fmt: skip
 
 
+def test_prune_leaves_a_store_whose_name_starts_with_this_one(tmp_path):
+    names = [f"{store}-202610{day}T030000Z.mbk"
+             for store in ("work", "work-notes") for day in ("01", "02", "03")]  # fmt: skip
+    for name in names:
+        (tmp_path / name).write_bytes(b"x")
+    assert [p.name for p in backup.prune(tmp_path, "work", keep=2)] == [names[0]]
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(names[1:])
+
+
 def test_new_key_is_owner_only(tmp_path):
     path = tmp_path / "backup.key"
     backup.new_key(path)
@@ -205,7 +214,7 @@ def test_at_rest_check_warns_on_a_plain_disk_until_required(tmp_path):
     run = _runner({"findmnt": "/dev/nvme0n1p2 ext4\n", "lsblk": "part\ndisk\n"})
     c = doctor.check_at_rest(tmp_path, run=run)
     assert c.status == "warn" and "NOT encrypted" in c.detail
-    assert "deferred (owner's backlog); see p7-backup.md" in c.detail
+    assert "docs/backups.md" in c.detail and "at_rest_required" in c.detail
 
 
 def test_at_rest_check_fails_on_a_plain_disk_when_required(tmp_path):
@@ -391,3 +400,54 @@ def test_cli_backup_still_backs_up_the_other_store_when_one_fails(store, tmp_pat
     assert r.exit_code == 1
     assert "no store at" in r.output
     assert len(list(bk.glob("work-*.mbk"))) == 1
+
+
+def test_restore_refuses_next_to_an_old_wal_file(store, tmp_path, key):
+    """SQLite would replay the old store's write-ahead log into the restored one."""
+    _fill(store)
+    out = backup.backup_store(tmp_path / "personal.db", tmp_path / "bk", key, name="personal")
+    (tmp_path / "restored.db-wal").write_bytes(b"old")
+    with pytest.raises(backup.BackupError, match="restored.db-wal"):
+        backup.restore(out, key, tmp_path / "restored.db")
+    assert not (tmp_path / "restored.db").exists()
+
+
+def test_backup_and_restore_work_under_a_folder_with_url_characters(tmp_path, key):
+    import shutil
+
+    odd = tmp_path / "a #1?100%25"
+    odd.mkdir()
+    conn = sqlite3.connect(tmp_path / "plain.db")
+    conn.execute("CREATE TABLE nodes(x)")
+    conn.commit()
+    conn.close()
+    shutil.copy(tmp_path / "plain.db", odd / "p.db")
+    out = backup.backup_store(odd / "p.db", odd / "bk", key, name="p")
+    assert backup.restore(out, key, odd / "r.db").exists()
+
+
+def test_a_store_that_fails_its_check_is_not_backed_up(store, tmp_path, key, monkeypatch):
+    monkeypatch.setattr(backup, "_integrity", lambda p: "row 3 missing from index")
+    with pytest.raises(backup.BackupError, match="row 3 missing"):
+        backup.backup_store(tmp_path / "personal.db", tmp_path / "bk", key, name="personal")
+    assert list((tmp_path / "bk").iterdir()) == []
+
+
+@pytest.mark.parametrize("broken", ["checksum", "integrity"])
+def test_a_backup_that_fails_its_check_is_not_restored(store, tmp_path, key, monkeypatch, broken):
+    if broken == "checksum":  # the bytes decrypt, but are not the ones the header promises
+        monkeypatch.setattr(backup, "_sha256", lambda p: "0" * 64)
+    out = backup.backup_store(tmp_path / "personal.db", tmp_path / "bk", key, name="personal")
+    if broken == "integrity":
+        monkeypatch.setattr(backup, "_integrity", lambda p: "malformed")
+    with pytest.raises(backup.BackupError, match="sha256" if broken == "checksum" else "malformed"):
+        backup.restore(out, key, tmp_path / "new" / "restored.db")
+    assert list((tmp_path / "new").iterdir()) == []  # neither the store nor a partial file
+
+
+def test_prune_refuses_to_keep_nothing(tmp_path):
+    f = tmp_path / f"work-20261001T000000Z{backup.SUFFIX}"
+    f.touch()
+    with pytest.raises(backup.BackupError, match="at least 1"):
+        backup.prune(tmp_path, "work", 0)
+    assert f.exists()

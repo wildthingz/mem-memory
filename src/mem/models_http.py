@@ -35,6 +35,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -44,6 +45,7 @@ from mem.config import Config
 from mem.testing import Embedder, Reranker
 
 MAX_ITEMS = 512
+MAX_BODY = 16 << 20  # bytes; MAX_ITEMS chunks are well under it
 TIMEOUT_S = 600.0  # a CPU embed of MAX_ITEMS texts; the server answers 4xx at once
 START_HINT = "mem serve --http --models-only --port {port} (with the same --config and --embedder)"
 
@@ -82,8 +84,13 @@ def _strings(body: dict[str, Any], key: str) -> list[str]:
 
 
 async def _body(request: Request, keys: set[str]) -> dict[str, Any]:
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > MAX_BODY:
+            raise _BadBody(f"body over {MAX_BODY} bytes")
     try:
-        body = json.loads(await request.body())
+        body = json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError) as err:
         raise _BadBody(f"body is not JSON: {err}") from err
     if not isinstance(body, dict):
@@ -104,8 +111,8 @@ def _loopback(request: Request) -> bool:
         return False
 
 
-def routes(host: ModelHost) -> list[Route]:
-    """The `/models` routes over `host`'s models."""
+def routes(host: ModelHost, middleware: Sequence[Middleware] = ()) -> list[Route]:
+    """The `/models` routes over `host`'s models, each behind `middleware`."""
 
     def guarded(handler):
         async def endpoint(request: Request) -> JSONResponse:
@@ -136,9 +143,9 @@ def routes(host: ModelHost) -> list[Route]:
             raise _BadBody("query must be a string")
         return {"logits": host.reranker.score(body["query"], _strings(body, "docs"))}
 
-    return [Route("/models", guarded(info), methods=["GET"]),
-            Route("/models/embed", guarded(embed), methods=["POST"]),
-            Route("/models/rerank", guarded(rerank), methods=["POST"])]  # fmt: skip
+    return [Route(path, guarded(handler), methods=[method], middleware=middleware)
+            for path, handler, method in (("/models", info, "GET"), ("/models/embed", embed, "POST"),
+                                          ("/models/rerank", rerank, "POST"))]  # fmt: skip
 
 
 # ---- client side --------------------------------------------------------------------------------

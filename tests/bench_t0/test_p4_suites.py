@@ -556,9 +556,7 @@ def test_default_lifecycle_descriptor_matches_the_real_fixture_when_it_is_presen
     spec = yaml.safe_load(Path("bench/fixtures/vault-mini.lifecycle.yaml").read_text())
     root = Path(spec["vault"])
     if not root.exists():
-        pytest.skip(
-            "tests/fixtures/minivault is on bosmang/p4-fixture (MEM2-31), not merged here yet"
-        )
+        pytest.skip("tests/fixtures/minivault is on p4-fixture (MEM2-31), not merged here yet")
     for key in ("edit", "delete", "insert_section"):
         assert (root / spec[key]["path"]).exists()
     text = (root / spec["edit"]["path"]).read_text()

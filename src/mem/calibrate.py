@@ -9,7 +9,8 @@ Steps 4-5 (the person's "floors" rule, 2026-10-24, MEM2-87): the three threshold
 **together** as the **strictest setting that meets all five P2 tune targets at once** (delivered
 precision, IRA, coverage_any, abstention recall and FAR, read from bench/configs/gates.yaml so a
 `bench freeze P2` is picked up). Strictest = highest τ_keep, ties by highest τ_high, then highest g
-(`STRICTEST`). If no setting meets them all, the fit is `feasible: false`, reports the Pareto front
+(`STRICTEST`); but a gap rule (τ_high, g) that silences no tune query is left off (ADR 0039): the
+tie-break alone is no reason to hide two equally good answers. If no setting meets them all, the fit is `feasible: false`, reports the Pareto front
 on tune (the non-dominated settings with all five numbers) and writes a documented fallback,
 flagged infeasible, so the person sees the numbers: no target is relaxed (`choose_thresholds`).
 
@@ -30,10 +31,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from mem import read, readmodel, subjectmask
+from mem import read
 from mem.common import MemError, normalize_as_of
 from mem.gate import Gate
-from mem.readmodel import ReadModel
 
 if TYPE_CHECKING:
     from mem.store import Store
@@ -118,18 +118,6 @@ class PoolItem:
     key: str  # chunk id as shown (`c812`) or the harness's own label
     z: float  # raw reranker logit
     rel: int  # 0, 1 or 2
-    cos: float | None = (
-        None  # query-chunk embedding cosine (read model, MEM2-155); None in old records
-    )
-    mcos: float | None = None  # the same with the subject masked (MEM2-165); None in old records
-    mz: float | None = None  # raw logit on the subject-masked pair (MEM2-165)
-    pcos: float | None = None  # cosine of the predicate phrases (MEM2-171, mem.relphrase)
-    pov: float | None = None  # share of the question's predicate stems in the chunk's (MEM2-171)
-
-    def masked(self) -> dict[str, float | None]:
-        """The store-computed signals by feature name (`readmodel.SIGNALS`)."""
-        return {"cosine_masked": self.mcos, "rerank_masked": self.mz,
-                "phrase_cosine": self.pcos, "phrase_overlap": self.pov}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -151,12 +139,7 @@ def score_pool(store: Store, query: str, as_of: str | None = None) -> list[PoolI
     t = normalize_as_of(as_of, store.tz) if as_of else store.now_ts()
     pool, _ = read.candidate_pool(store, query, t=t)
     zs = read.rerank(store, query, [cid for cid, _ in pool])
-    ids = [cid for cid, _ in pool]
-    cos = read.pool_cosines(store, query, ids)
-    m = subjectmask.pool_masked(store, query, ids, readmodel.SIGNALS)
-    return [PoolItem(f"c{cid}", z, 0, c, *sig)
-            for (cid, _), z, c, *sig in zip(pool, zs, cos, *(m[k] for k in readmodel.SIGNALS),
-                                            strict=True)]  # fmt: skip
+    return [PoolItem(f"c{cid}", z, 0) for (cid, _), z in zip(pool, zs, strict=True)]
 
 
 # ---- records ------------------------------------------------------------------------------------
@@ -170,6 +153,8 @@ def write_records(path: str | Path, pools: Iterable[QueryPool], *, fp_all: str) 
 
 
 def read_records(path: str | Path) -> tuple[str, list[QueryPool]]:
+    """(fp_all, pools). Item keys other than key, z and rel are ignored: records written before
+    ADR 0038 also carry the signals of the removed read model."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     if not lines or "fp_all" not in json.loads(lines[0]):
         raise MemError(f'{path}: the first line must be the header {{"fp_all": ...}}')
@@ -178,9 +163,7 @@ def read_records(path: str | Path) -> tuple[str, list[QueryPool]]:
         if line.strip():
             d = json.loads(line)
             pools.append(QueryPool(d["qid"], bool(d["answerable"]),
-                                   [PoolItem(i["key"], float(i["z"]), int(i["rel"]),
-                                              *(None if i.get(k) is None else float(i[k])
-                                                for k in ("cos", "mcos", "mz", "pcos", "pov")))
+                                   [PoolItem(i["key"], float(i["z"]), int(i["rel"]))
                                     for i in d["items"]], str(d.get("category", ""))))  # fmt: skip
     return json.loads(lines[0])["fp_all"], pools
 
@@ -234,28 +217,17 @@ def fit_platt(
 # ---- steps 4-5: thresholds ----------------------------------------------------------------------
 
 
-def _masked_columns(items: Sequence[PoolItem]) -> dict[str, list[float | None]]:
-    return {k: [i.masked()[k] for i in items] for k in readmodel.SIGNALS}
-
-
 class _Table:
     """The tune pools after Platt, as arrays: p sorted descending per query (padded with -1) and
     the running count of relevant items, so S_q for any gate is a few vector operations."""
 
-    def __init__(
-        self, pools: Sequence[QueryPool], a: float, b: float, limit: int,
-        read_model: ReadModel | None = None,
-    ) -> None:  # fmt: skip
+    def __init__(self, pools: Sequence[QueryPool], a: float, b: float, limit: int) -> None:
         g = Gate(a, b, 0.0, 0.0, 0.0)
         width = max((len(q.items) for q in pools), default=0)
         self.p = np.full((len(pools), width), -1.0)
         self.cumrel = np.zeros((len(pools), width + 1), dtype=int)
         for r, q in enumerate(pools):
-            ps = (read_model.probs([i.z for i in q.items], [i.cos for i in q.items],
-                                   _masked_columns(q.items))
-                  if read_model else [g.p(i.z) for i in q.items])  # fmt: skip
-            pairs = sorted(((p, i.rel >= 1) for p, i in zip(ps, q.items, strict=True)),
-                           key=lambda pr: -pr[0])  # fmt: skip
+            pairs = sorted(((g.p(i.z), i.rel >= 1) for i in q.items), key=lambda pr: -pr[0])
             self.p[r, : len(pairs)] = [p for p, _ in pairs]
             self.cumrel[r, 1 : len(pairs) + 1] = np.cumsum([rel for _, rel in pairs])
         self.answerable = np.array([q.answerable for q in pools], dtype=bool)
@@ -651,6 +623,9 @@ def _search(table: _Table, targets: Sequence[Target]) -> Choice:
                exact: bool, points: list[dict[str, Any]] | None = None) -> Choice:  # fmt: skip
         h, j, vals = cell
         tau_high, gap = (tau_keep, 0.0) if h == 0 or j == 0 else (float(highs[h]), float(gaps_[j]))
+        rows_off, _ = table.rows_hits(tau_keep, tau_keep, 0.0)
+        if np.array_equal(table.rows_hits(tau_keep, tau_high, gap)[0], rows_off):
+            tau_high, gap = tau_keep, 0.0  # ADR 0039: it silences no tune query, so it stays off
         tgt = {t.gate_metric: {"op": t.op, "threshold": t.threshold,
                                "best": round(best[t.gate_metric], 6),
                                "met": t.met(best[t.gate_metric]),
@@ -774,7 +749,7 @@ def tune_report(
     rule, targets, front) is read from `gate.tune` when the gate carries it (every gate `fit_gate`
     writes), else re-derived."""
     targets = p2_targets() if targets is None else targets
-    table = _Table(pools, gate.platt_a, gate.platt_b, limit, gate.reader)
+    table = _Table(pools, gate.platt_a, gate.platt_b, limit)
     if "feasible" in gate.tune:
         choice = {k: gate.tune.get(k) for k in ("feasible", "rule", "targets")}
         choice["front"] = gate.tune.get("front", [])

@@ -4,7 +4,8 @@
 
 - Linux with a systemd user session (`systemctl --user` works).
 - Python 3.12 and [uv](https://docs.astral.sh/uv/).
-- An NVIDIA GPU with CUDA and at least 4 GB of free VRAM. `mem serve` runs the embedder and the
+- An NVIDIA GPU with CUDA and at least 6 GB of free VRAM: `mem serve` holds about 6 GB, and a large
+  query can peak near 9 GB. It runs the embedder and the
   reranker on the GPU; serving on the CPU is not supported (a CPU is fine for the test suite, which
   uses stand-in models).
 - No Hugging Face account. The default models,
@@ -20,7 +21,7 @@
 ## Install
 
 ```bash
-git clone <this repository> mem && cd mem
+git clone https://github.com/wildthingz/mem-memory.git mem && cd mem
 uv sync --extra models
 uv run --extra models mem install --dry-run   # every action it would take; nothing is changed
 uv run --extra models mem install
@@ -30,10 +31,10 @@ uv run --extra models mem install
 `mem setup --yes`:
 
 ```bash
-uv tool install "mem[models] @ ./mem"        # or: uvx --from "mem[models] @ ./mem" mem setup
+uv tool install ".[models]"                  # in the checkout; newest dependencies, not the ones in uv.lock
 mem setup --dry-run                          # every action, nothing touched
 mem setup                                    # shows the plan, asks once, then runs it (--yes: no question)
-mem setup --uninstall [--purge]              # reverse it; edited harness configs come back byte for byte
+mem setup --uninstall [--purge]              # reverse it; config files mem edited come back byte for byte
 mem setup --remote work.tailnet.ts.net --code <code>   # the other machine's servers; or paste its token
 ```
 
@@ -50,7 +51,7 @@ Without a checkout (`uv tool install`) the unit runs the installed `mem` binary;
 
 `mem install --hooks` is the one form that is not `mem setup`: it only registers the optional
 auto-capture Stop hook in `~/.claude/settings.json` (off until asked for; `--settings` names another
-file, `--dry-run` writes nothing, `--uninstall` removes it). The hook asks a running `mem serve --http`
+file, `--dry-run` writes nothing, `--uninstall` removes it). Restart the service afterwards. The hook asks a running `mem serve --http`
 over a Unix socket and does nothing when serve is down.
 
 Always pass `--extra models` to `uv sync` and `uv run` on the machine that serves: a bare `uv sync`
@@ -77,28 +78,27 @@ for tests and CI only.
 Two things to know about steps 5 and 6:
 
 - `mem install` only writes, rewrites or removes a `mem.service` that it wrote itself: the first
-  line of such a unit is the marker `# Written by `mem install``. A unit you wrote by hand (for
-  example `deploy/mem.service` copied and given `--tls` or other flags, see
-  [multi-machine.md](multi-machine.md)) is kept as is, by `mem install` and by
-  `mem install --uninstall` alike, and the output says so: `[ok  ] service: ... was not written by
-  mem install ...: kept as is`. To hand the service over to `mem install`, stop it and move your
-  unit away first.
+  line of such a unit is the marker `# Written by `mem install``. Flags you add to its `ExecStart`
+  (`--tls`, `--allow-host`, another `--store`) survive a re-run; other edits do not, so put those in a
+  drop-in (`systemctl --user edit mem`). A unit without the marker is yours: `mem install` and
+  `mem install --uninstall` keep it as is and say so. To hand the service over to `mem install`, stop it
+  and move your unit away first.
 - In step 6 the bearer token is passed to `claude mcp add` as a `--header` argument, because that
   command accepts headers no other way. For the second or so that the command runs, the token is
-  visible in the process list to every process of your user (and to root). `mem install` never
+  visible in the process list to every user of the machine (Linux hides other users' processes only
+  when `/proc` is mounted with `hidepid`). `mem install` never
   prints it. On a shared machine, prefer the plugin path below, which reads the token from
   `MEM_TOKEN` in your environment instead.
 
-## Fit the relevance gate (once)
+## Fit a gate for a changed config
 
-`mem serve` refuses to start until each store holds a **gate**: the calibration (a Platt fit and
-three thresholds) that turns the reranker's scores into the probability shown on every recalled row,
-and decides when the answer is "no relevant memories". The gate is fitted on the tune split of
-LongMemEval, which is public; you do it once per machine and again whenever the models or the
-retrieval settings in `config.yaml` change. Until then `mem install` prints
-`[note] mem serve will not start until: ... no gate ...`, and the service restarts in a loop.
+A default install needs none of this: the package carries the **gate** (the calibration that turns the
+reranker's scores into the probability on every row, and decides when the answer is "no relevant
+memories") fitted for the default config. Change the models or a `retrieval`, `read` or `ingest` setting in
+`config.yaml` and that gate no longer fits: `mem serve` refuses to start and `mem doctor` says why. Then
+fit one, on the tune split of LongMemEval, which is public. Go back at any time by restoring the config.
 
-Stop the service, then, from the repository:
+From the repository, get the data:
 
 ```bash
 systemctl --user stop mem
@@ -108,34 +108,42 @@ uv run --extra models bench build-lme data/lme/longmemeval_s_cleaned.json
 uv run --extra models bench export-tune data/lme/longmemeval_s_cleaned.json --out data/lme/tune_labels.jsonl
 ```
 
-In a second terminal, start a server that only holds the models (no store); `mem calibrate` scores
-through it. Leave it running for the next command:
+In a second terminal, start a server that only holds the models (no store):
 
 ```bash
 uv run --extra models mem serve --http --models-only
 ```
 
-Back in the first terminal:
+Back in the first terminal, fit the gate through it (about 9 minutes on an RTX 4080 SUPER, up to three
+times that when the CPU is busy), then stop that server with Ctrl-C:
 
 ```bash
 uv run --extra models mem calibrate --labels data/lme/tune_labels.jsonl \
   --lme data/lme/longmemeval_s_cleaned.json \
-  --records-out data/lme/tune_records.jsonl --out data/lme/gate.json --fit-id lme-s-tune-v1
+  --records-out data/lme/tune_records.jsonl --out data/lme/gate.json --fit-id my-config
 ```
 
-Stop the models-only server (Ctrl-C), then:
+With list mode on (`read.list_mode`, the default) the gate also needs the cut for list answers:
 
 ```bash
-uv run --extra models mem calibrate --records data/lme/tune_records.jsonl --fit-id lme-s-tune-v1 \
+uv run bench fit-tau-list data/lme/tune_records.jsonl --lme-file data/lme/longmemeval_s_cleaned.json \
+  --gate data/lme/gate.json --out data/lme/tau_list.json
+uv run bench gate-add-tau-list data/lme/gate.json data/lme/tau_list.json --out data/lme/gate-list.json
+```
+
+Put it into the stores (`gate.json` instead of `gate-list.json` when list mode is off). If you changed the
+embedder, run `mem reembed` with the same `--store` options first:
+
+```bash
+uv run --extra models mem switch --gate data/lme/gate-list.json \
   --store personal=$HOME/.local/share/mem/personal.db --store work=$HOME/.local/share/mem/work.db
 systemctl --user start mem
 ```
 
-The long step is the first `mem calibrate`: it embeds every tune haystack through the GPU. On an
-RTX 4080 SUPER it took about 9 minutes. The second `mem calibrate` takes seconds and loads no model.
-It prints a tune report and, as the last line, the gate as JSON. `bench build-lme` prints the split
-counts and checks them against the frozen ones; if they differ, the dataset file is not the one mem
-was built against.
+Two limits. A gate fitted this way has no conflict model, so `remember` no longer reports
+`possible_conflicts`; fitting that takes the synthetic data (`bench syn-fit-theta`, `bench gate-add-theta`).
+And a store's own gate always wins over the shipped one: after you restore the default config, run
+`mem switch --store <name>=<path>` without `--gate` to drop it.
 
 Check the result:
 
@@ -144,12 +152,11 @@ systemctl --user status mem --no-pager | head -5       # active (running)
 uv run --extra models mem doctor                       # every line [ok] (see the note on encryption below)
 ```
 
-`mem doctor` also reports whether the folder holding the stores is on an encrypted disk
-(`at-rest`); see [backups.md](backups.md). On a throwaway machine, `mem doctor --allow-unencrypted`
-opts out and logs that it did.
+`mem doctor` also reports whether the folder holding the stores is on an encrypted disk (`at-rest`); see
+[backups.md](backups.md).
 
-These are the commands the project's own host runbook uses; they have not yet been re-run from a
-fresh clone of the public copy.
+The commands above are pieced together from the project's own runbook; the whole sequence has not been
+re-run from a fresh clone.
 
 ## Use the Claude Code plugin instead of `mem install`'s MCP step
 
@@ -162,6 +169,19 @@ claude plugin marketplace add /path/to/this/checkout
 claude plugin install mem
 ```
 
+## Upgrade
+
+```bash
+mem backup                                  # if you made a key (backups.md): a migration cannot be undone
+git pull && uv tool install --reinstall ".[models]"
+mem setup                                   # updates the unit, the skill and the harness entries
+systemctl --user restart mem && mem doctor
+```
+
+Stores are migrated when the new version first opens them; an older mem then refuses them, so go back only
+with the backup. If the new version changed the default config, `mem serve` says which command moves the
+stores over.
+
 ## Uninstall
 
 ```bash
@@ -169,7 +189,10 @@ uv run --extra models mem install --uninstall           # removes the service, t
 uv run --extra models mem install --uninstall --purge   # also deletes the config, the tokens and the stores
 ```
 
-Without `--purge` the config, the token files and the stores stay. The models stay in the Hugging
+Without `--purge` the config, the token files and the stores stay. `--purge` leaves the audit log
+(`~/.local/state/mem`), the backups (`~/.local/share/mem/backups`) and their key, any `mem-backup` units you
+copied and, unless you ran
+`mem install --hooks --uninstall`, the Stop hook. The models stay in the Hugging
 Face cache (`~/.cache/huggingface`); delete them there if you want the disk back. If you used the
 plugin: `claude plugin uninstall mem`. A `mem.service` that `mem install` did not write (no marker
 line, see above) is neither stopped nor removed; the output says it was kept.

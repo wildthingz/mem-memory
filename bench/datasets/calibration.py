@@ -73,6 +73,6 @@ def score_tune(
         q = questions[row["qid"]]
         scored = backend.score(q, label_haystack(q, row))
         pools.append(QueryPool(f"{row['qid']}:{row['kind']}", row["kind"] == "answerable",
-                               [PoolItem(r, z, int(row["rel"].get(r, 0)), *cos) for r, z, *cos in scored],
+                               [PoolItem(r, z, int(row["rel"].get(r, 0))) for r, z in scored],
                                str(row.get("category", ""))))  # fmt: skip
     return pools

@@ -85,10 +85,10 @@ gate for the default configuration (`src/mem/shipped/serving_gate.json`).
 
 ### Fingerprints
 
-The `embedder`, `reranker`, `retrieval` and `read` sections of `config.yaml` are hashed (`config.py`,
+The `embedder`, `reranker`, `retrieval`, `read` and `ingest` sections of `config.yaml` are hashed (`config.py`,
 `pins.py`): `fp_embed` names the vector table, `fp_all` must match the gate. Change any of those
-settings and `mem serve` refuses to start until `mem reembed` and `mem calibrate` have produced
-matching vectors and gate, then `mem switch` moves the store over. This is what keeps vectors and
+settings and `mem serve` refuses to start until `mem reembed` (for the embedder) and a
+[gate fit](install.md#fit-a-gate-for-a-changed-config) have produced matching vectors and gate, then `mem switch` moves the store over. This is what keeps vectors and
 thresholds from different models from mixing.
 
 ## Around the core
@@ -106,8 +106,7 @@ thresholds from different models from mixing.
 ### Present but off by default
 
 Kept behind config switches because they did not earn their place on the benchmarks:
-`read.p3_model` / `readmodel.py` / `readfit.py` (a learned read gate), `read.conflict_guard` /
-`readguard.py`, `retrieval.session_leg` / `sessionvec.py`, `read.split_endpoints` / `splitq.py`,
+`read.conflict_guard` / `readguard.py`, `retrieval.session_leg` / `sessionvec.py`, `read.split_endpoints` / `splitq.py`,
 `read.list_paging`, and `prf.py`. Each has a decision record saying why.
 
 ## The benchmark harness (`bench/`)

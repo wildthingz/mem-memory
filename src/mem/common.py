@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MEMORY_TYPES = ("fact", "preference", "decision", "event", "procedure", "insight")
@@ -19,11 +20,16 @@ ENTITY_TYPES = ("person", "project", "org", "topic", "place", "thing")
 PREFIX = {"memory": "m", "entity": "e", "note": "n", "tag": "t"}
 KIND_OF_PREFIX = {v: k for k, v in PREFIX.items()}
 
-_ID = re.compile(r"^([mentc])(\d+)$")
+_ID = re.compile(r"^([mentc])(\d{1,18})$")  # 19 digits can overflow SQLite's integer
 _TS = "%Y-%m-%dT%H:%M:%SZ"
 
 
 STORE_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")  # a store's scope, its /<name>/mcp (ADR 0032)
+
+
+def read_only_uri(path: Path | str) -> str:
+    """For `sqlite3.connect(..., uri=True)`; `#`, `?` and `%` in the path are escaped."""
+    return f"file:{quote(str(Path(path).resolve()))}?mode=ro"
 
 
 class MemError(ValueError):

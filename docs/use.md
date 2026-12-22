@@ -17,7 +17,7 @@ Both servers offer the same six tools. Every answer is built to be short: rows, 
 | `remember` | Save one atomic memory (1–3 sentences) about at least one subject. Rejects secrets, quarantines text that reads as instructions to an AI, and reports `possible_conflicts` with older memories. |
 | `link` | Create or remove a typed edge between two nodes: `supersedes`, `duplicate_of`, `relates_to`, `same_as` (merges two subjects). |
 | `subjects` | List or search the people, projects, organisations, topics, places and things memories are about, with their aliases and counts. |
-| `forget` | Retract a memory with a reason: it stops being recalled, nothing is deleted. Imported notes are edited in the vault instead. |
+| `forget` | Retract a memory with a reason: it stops being recalled, nothing is deleted ([erasing](#erasing-a-memory)). Imported notes are edited in the vault instead. |
 
 Behaviours worth knowing:
 
@@ -51,15 +51,23 @@ In a Claude Code session, any directory:
 
 ```bash
 uv run --extra models mem doctor            # extensions, models, device, fingerprint, schema version, encryption
-uv run --extra models mem quarantine        # memories held back as prompt-injection suspects
-uv run --extra models mem quarantine --release m12   # let one back in after you read it
-uv run --extra models mem conflicts         # saves whose possible conflicts were never resolved
-uv run --extra models mem review            # up to 10 of today's recalls, to check what came back
-uv run --extra models mem core              # the index a SessionStart hook can print
+S=~/.local/share/mem/personal.db            # the commands below read one store file each
+uv run --extra models mem quarantine --store $S      # memories held back as prompt-injection suspects
+uv run --extra models mem quarantine --store $S --release m12   # let one back in after you read it
+uv run --extra models mem conflicts --store $S       # saves whose possible conflicts were never resolved
+uv run --extra models mem review --store $S --day $(date -u +%F)   # up to 10 of a (UTC) day's recalls
+uv run --extra models mem core --store $S   # the index a SessionStart hook can print
 ```
 
 `mem <command> --help` has every option. To follow the server: `journalctl --user -u mem -f`, and
-the audit log of every request is `~/.local/state/mem/audit.jsonl`.
+the audit log of every request is `~/.local/state/mem/audit.jsonl` (it is never rotated: delete it when it grows too big).
+
+### Erasing a memory
+
+`forget` and `supersedes` hide a memory; its text stays in the store file, in the event log inside it and in
+every backup made before. mem has no command that erases text. If something must be gone (a password you
+pasted by accident is refused, but other private text is not), the certain way is to delete the store and
+the backups that hold it.
 
 ## Configuration
 
@@ -69,31 +77,31 @@ the audit log of every request is `~/.local/state/mem/audit.jsonl`.
 |---|---|
 | `embedder` | model id, pinned revision, dimension, prompts, dtype, max length |
 | `reranker` | model id, pinned revision, dtype, max length |
-| `retrieval` | `leg_k` (candidates per leg), `rrf_k`, `pool` (candidates the reranker sees), `per_node_cap` (rows per subject), `limit` (rows returned), `budget` (token budget of an answer) |
+| `retrieval` | `leg_k` (candidates per leg), `rrf_k`, `pool` (candidates the reranker sees), `per_node_cap` (chunks of one memory or note that may reach the reranker), `limit` (rows returned), `budget` (token budget of an answer) |
 | `ingest` | write-time switches: `resolve_dates` (relative dates resolved at import) and `new_checks_existing` (default `true`, [ADR 0027](decisions/0027-new-name-checks-existing-entities.md)): a `new:<type>:<Name>` subject is first matched against the existing entities of any type (aliases included) before a new one is made; set it `false` to go back to the older rule (same type and name only) if saves start missing contradictions with what is already stored. Turning it off changes `fp_all`, so the gate must be refitted |
 | `read` | read-time switches, all in `fp_all`: `list_mode` (default `true`: "how many / which" questions are answered as a list, [ADR 0023](decisions/0023-list-mode-tau-list-and-token-cap.md)), `list_fill` (default `16`: the rows a list answer is filled to; `0` turns filling off), `window_boost` (default `{delta: 3.0, slack: 0.1}`: a soft boost for rows inside a date window the question names; `false` turns it off) |
-| `models` | `embedder`: the pinned embedder the `embedder` section is filled from, `qwen3-embedding-0.6b` (default) or `embeddinggemma-300m` ([ADR 0025](decisions/0025-local-reranker-and-embedder-candidates.md)); `reranker` likewise (`bge-reranker-v2-m3`); `rerank_batch_size` (default `0`, one query at a time; set, it joins `fp_all`) |
+| `models` | `embedder`: the pinned embedder the `embedder` section is filled from, `qwen3-embedding-0.6b` (default) or `embeddinggemma-300m` ([ADR 0025](decisions/0025-local-reranker-and-embedder-candidates.md)); `reranker` likewise (`bge-reranker-v2-m3`); `rerank_batch_size` (pairs per forward pass, a positive number; leave it out to score a query's pairs in one pass; set, it joins `fp_all`) |
 | `device` | `cuda` (default) or `auto` |
 | `vault.routes` | folder → store overrides for the vault import ([vault.md](vault.md)) |
 
 The embedder, reranker, retrieval and read sections and the `ingest` switches are **fingerprinted**
 (`fp_all`; `models.embedder` acts through the embedder section): the stores remember the
 fingerprint their vectors and gate were made for, and `mem serve` refuses to start when the config
-no longer matches. After changing the reranker or retrieval, re-run the gate fit
-([install.md](install.md#fit-the-relevance-gate-once)). After changing the embedder, `mem reembed`
-builds new vectors next to the old ones, `mem calibrate` fits a gate for them, and `mem switch`
-swaps both in one transaction; serving is unchanged until the switch.
+no longer matches. After changing any of them, [fit a gate for the new config](install.md#fit-a-gate-for-a-changed-config). After changing
+the embedder, `mem reembed` first builds new vectors next to the old ones; `mem switch` then swaps
+vectors and gate in one transaction. Both need the server stopped.
 
 The defaults are the configuration the shipped gate was fitted on (`fp_all` 3f8c9c11): the gate in
 `src/mem/shipped/serving_gate.json`, fitted on the LongMemEval tune split and the SYN dev seeds, serves
-a new store until you fit your own. They are: the
+every store that has no gate of its own. They are: the
 Qwen3-Embedding-0.6B embedder (`models.embedder: qwen3-embedding-0.6b`) and bge-reranker-v2-m3, relative
 dates resolved at import (`ingest.resolve_dates: true`), list mode for "how many / which" questions
 (`read.list_mode: true`, filled to 16 rows, `read.list_fill: 16`), and a soft boost for rows inside a
 date window the question names (`read.window_boost: {delta: 3.0, slack: 0.1}`). Stores made with an
 earlier default (the EmbeddingGemma embedder) keep serving when their config names it:
 `models: {embedder: embeddinggemma-300m}` and `read: {list_fill: 0, window_boost: false}`; or move
-them to the defaults with `mem reembed`, `mem calibrate` and `mem switch` as above.
+them to the defaults with `mem reembed --store <name>=<path>`, then `mem switch --store <name>=<path>`: without
+`--gate` it drops the store's own gate, and the shipped one serves.
 
 ## More stores
 
@@ -102,9 +110,13 @@ is `a-z`, `0-9` and `-`, up to 32 characters, starting with a letter) mounts any
 at `/<name>/mcp`, over the same loaded models. Name every store you want, defaults included:
 
 ```bash
-mem serve --http --store personal=~/.local/share/mem/personal.db \
+mem serve --http --token-file ~/.config/mem/tokens --store personal=~/.local/share/mem/personal.db \
   --store work=~/.local/share/mem/work.db --store research=~/.local/share/mem/research.db
 ```
+
+Without `--token-file` anything on this machine can read the stores. With the installed service, do not run a
+second server (the port is taken): add ` --store research=%h/.local/share/mem/research.db` to the `ExecStart` of
+`~/.config/systemd/user/mem.service`, then `systemctl --user daemon-reload && systemctl --user restart mem`.
 
 Each store is its own file and never answers for another. Register the new one in your client like
 the others (`claude mcp add --transport http --scope user mem-research http://127.0.0.1:8765/research/mcp`,

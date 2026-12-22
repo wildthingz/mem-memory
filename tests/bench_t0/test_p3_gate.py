@@ -345,8 +345,6 @@ def test_dev_pools_label_the_valid_member_and_no_answer_probes(tmp_path):
     assert any(i.rel == 2 for p in cur for i in p.items)
     assert all(i.rel in (0, 2) for p in pools for i in p.items)
     assert not math.isnan(sum(i.z for p in pools for i in p.items))
-    # MEM2-155: the read model's cosine is recorded for every candidate (real store states)
-    assert all(i.cos is not None and -1.0 <= i.cos <= 1.0 for p in pools for i in p.items)
 
 
 def test_cli_gate_add_theta_sets_only_theta_conf(tmp_path):

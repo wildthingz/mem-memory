@@ -58,7 +58,9 @@ def _old(name: str, rev: str, path: str):
                          capture_output=True, text=True)  # fmt: skip
     if got.returncode != 0:
         pytest.skip(f"needs the development history (commit {rev}), not in this checkout")
-    src = got.stdout
+    src = got.stdout.replace(
+        ", subjectmask\n", "\n"
+    )  # removed since (ADR 0038); unused by what is compared
     tmp = Path(tempfile.mkdtemp()) / f"{name}.py"
     tmp.write_text(src, encoding="utf-8")
     spec = importlib.util.spec_from_file_location(name, tmp)

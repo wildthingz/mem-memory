@@ -33,11 +33,12 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from mem.common import MemError
+from mem.common import MemError, read_only_uri
 
 MAGIC = b"MEMBK1\n"
 CHUNK = 1 << 20
 SUFFIX = ".mbk"
+STAMP_GLOB = f"{'[0-9]' * 8}T{'[0-9]' * 6}Z"
 _LEN = struct.Struct(">I")
 
 
@@ -97,7 +98,7 @@ def _sha256(path: Path) -> str:
 
 
 def _integrity(db: Path) -> str:
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn = sqlite3.connect(read_only_uri(db), uri=True)
     try:
         rows = conn.execute("PRAGMA integrity_check").fetchall()
     except sqlite3.DatabaseError as err:
@@ -108,7 +109,7 @@ def _integrity(db: Path) -> str:
 
 
 def _snapshot(db: Path, dest: Path) -> None:
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn = sqlite3.connect(read_only_uri(db), uri=True)
     try:
         conn.enable_load_extension(True)
         sqlite_vec.load(conn)
@@ -211,6 +212,9 @@ def restore(src: Path, key: bytes, dest: Path) -> Path:
     """Decrypt `src` into a new file `dest`, verified (size, sha256, integrity_check)."""
     if dest.exists():
         raise BackupError(f"{dest} exists; restore only writes a new file")
+    if old := [p.name for s in ("-wal", "-shm") if (p := dest.with_name(dest.name + s)).exists()]:
+        raise BackupError(f"{' and '.join(old)} of an earlier {dest.name} are still in {dest.parent}: "
+                          "SQLite would replay them into the restored store. Move them away first")  # fmt: skip
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.parent / f".{dest.name}.part"
     try:
@@ -243,7 +247,8 @@ def prune(out_dir: Path, name: str, keep: int) -> list[Path]:
     """Delete all but the newest `keep` backups of store `name`; return what was deleted."""
     if keep < 1:
         raise BackupError("keep must be at least 1")
-    found = sorted(out_dir.glob(f"{name}-*{SUFFIX}"))
+    # The stamp is spelled out: `work-*` would also match the backups of a store `work-notes`.
+    found = sorted(out_dir.glob(f"{name}-{STAMP_GLOB}{SUFFIX}"))
     old = found[:-keep]
     for p in old:
         p.unlink()
